@@ -2,7 +2,7 @@ import http from 'node:http';
 import { env } from './config/env';
 import { createApp } from './app';
 import { logger } from './lib/logger';
-import { prisma } from './lib/prisma';
+import { db } from './lib/firebase';
 import { attachRealtime } from './realtime/socket';
 
 const app = createApp();
@@ -18,7 +18,7 @@ async function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down`);
   await realtime.close();
   server.close();
-  await prisma.$disconnect();
+  await db.terminate();
   process.exit(0);
 }
 process.on('SIGINT', () => void shutdown('SIGINT'));

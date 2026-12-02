@@ -6,11 +6,16 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   CORS_ORIGIN: z.string().default('*'),
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
-  JWT_EXPIRES_IN: z.string().default('7d'),
-  BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
-  /** Max auth requests (register/login) per IP per 15 minutes. */
+  /** Firebase project (Auth + Firestore). */
+  FIREBASE_PROJECT_ID: z.string().min(1).default('classplus-0707'),
+  /**
+   * Path to the service-account key JSON (Firebase console > Project settings > Service accounts).
+   * Not needed when FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST point at the local emulators.
+   */
+  FIREBASE_SERVICE_ACCOUNT: z.string().default(''),
+  FIRESTORE_EMULATOR_HOST: z.string().default(''),
+  FIREBASE_AUTH_EMULATOR_HOST: z.string().default(''),
+  /** Max profile-creation requests per IP per 15 minutes. */
   AUTH_RATE_LIMIT: z.coerce.number().int().positive().default(20),
   /** Max POST /join per IP per minute (classes often share one NAT IP). */
   JOIN_RATE_LIMIT: z.coerce.number().int().positive().default(120),

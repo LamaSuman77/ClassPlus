@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DocId } from '../../lib/validate';
 
 export const MIN_OPTIONS = 2;
 export const MAX_OPTIONS = 6;
@@ -8,7 +9,7 @@ export type SlideTypeInput = z.infer<typeof SlideTypeSchema>;
 
 export const OptionInput = z.object({
   /** Present when editing an existing option (keeps its responses); omit for new options. */
-  id: z.string().min(1).max(64).optional(),
+  id: DocId.optional(),
   label: z.string().trim().min(1, 'Option label is required').max(120),
   isCorrect: z.boolean().optional().default(false),
 });
@@ -69,7 +70,7 @@ export const UpdateSlideBody = z
 
 export const ReorderBody = z.object({
   slideIds: z
-    .array(z.string().min(1).max(64))
+    .array(DocId)
     .min(1)
     .refine((ids) => new Set(ids).size === ids.length, 'slideIds must not contain duplicates'),
 });

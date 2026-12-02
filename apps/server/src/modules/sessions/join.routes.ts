@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors';
-import { prisma } from '../../lib/prisma';
+import { col, newId, now } from '../../lib/firebase';
 import { generateParticipantToken, hashToken } from '../../lib/tokens';
 import { parse } from '../../lib/validate';
 import { joinLimiter } from '../../middleware/rateLimit';
 import { realtime } from '../../realtime/registry';
+import { findActiveSessionByCode } from './session.service';
 
 const JoinBody = z.object({
   code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'),
@@ -19,14 +20,11 @@ export const joinRouter = Router();
 
 joinRouter.post('/', joinLimiter, async (req, res) => {
   const { code, participantToken } = parse(JoinBody, req.body);
-  const session = await prisma.session.findFirst({
-    where: { code, status: { not: 'ENDED' } },
-    select: { id: true },
-  });
+  const session = await findActiveSessionByCode(code);
   if (!session) throw invalidCode();
 
   if (participantToken) {
-    const existing = await prisma.participant.findUnique({ where: { anonToken: hashToken(participantToken) } });
+    const existing = (await col.participants().doc(hashToken(participantToken)).get()).data();
     if (existing && existing.sessionId === session.id) {
       res.json({ participantToken, sessionId: session.id, rejoined: true });
       return;
@@ -34,7 +32,7 @@ joinRouter.post('/', joinLimiter, async (req, res) => {
   }
 
   const token = generateParticipantToken();
-  await prisma.participant.create({ data: { sessionId: session.id, anonToken: hashToken(token) } });
+  await col.participants().doc(hashToken(token)).create({ sessionId: session.id, participantId: newId(), joinedAt: now() });
   realtime()?.participantJoined(session.id);
   res.status(201).json({ participantToken: token, sessionId: session.id, rejoined: false });
 });

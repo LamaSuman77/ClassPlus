@@ -1,5 +1,4 @@
 import request from 'supertest';
-import { prisma } from '../src/lib/prisma';
 import { auth, pollSlide, quizSlide, registerLecturer, resetDb } from './helpers';
 import { sleep, startServer, TestClient } from './socket-helpers';
 
@@ -15,7 +14,6 @@ afterEach(() => {
 });
 afterAll(async () => {
   await server.close();
-  await prisma.$disconnect();
 });
 
 async function track(p: Promise<TestClient>) {

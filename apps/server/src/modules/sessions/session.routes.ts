@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { IdParam, parse } from '../../lib/validate';
+import { DocId, IdParam, parse } from '../../lib/validate';
 import { lecturerIdOf, requireLecturer } from '../../middleware/auth';
 import { buildState, createSession, getOwnedSession, participantCount, sessionSummary } from './session.service';
 
-const CreateSessionBody = z.object({ presentationId: z.string().min(1).max(64) });
+const CreateSessionBody = z.object({ presentationId: DocId });
 
 export const sessionsRouter = Router();
 sessionsRouter.use(requireLecturer);

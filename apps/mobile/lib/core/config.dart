@@ -18,6 +18,16 @@ abstract final class AppConfig {
 
   static String get apiBase => '$serverUrl/api/v1';
 
+  /// Firebase Auth emulator for local development, e.g.
+  /// `--dart-define=FIREBASE_AUTH_EMULATOR=localhost:9099` (with `adb reverse tcp:9099 tcp:9099`
+  /// on a USB phone). Unset: the real Firebase project.
+  static ({String host, int port})? get authEmulator {
+    const raw = String.fromEnvironment('FIREBASE_AUTH_EMULATOR');
+    if (raw.isEmpty) return null;
+    final i = raw.lastIndexOf(':');
+    return (host: raw.substring(0, i), port: int.parse(raw.substring(i + 1)));
+  }
+
   /// Scheme used in session QR codes: classpluse://join/<code>
   static const deepLinkScheme = 'classpluse';
 }

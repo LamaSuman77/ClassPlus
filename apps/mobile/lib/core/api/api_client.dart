@@ -29,7 +29,8 @@ class ApiException implements Exception {
   String toString() => 'ApiException($code, $message)';
 }
 
-typedef TokenGetter = String? Function();
+/// Returns the current ID token, or null when signed out (may refresh it first).
+typedef TokenGetter = Future<String?> Function();
 
 /// Thin dio wrapper: base URL, JSON, bearer token, and error mapping to [ApiException].
 class ApiClient {
@@ -44,15 +45,21 @@ class ApiClient {
               responseType: ResponseType.json,
             )) {
     _dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) {
-        final t = token();
-        if (t != null && !options.headers.containsKey('Authorization')) {
-          options.headers['Authorization'] = 'Bearer $t';
+      onRequest: (options, handler) async {
+        if (!options.headers.containsKey('Authorization')) {
+          String? t;
+          try {
+            t = await token();
+          } on ApiException catch (e) {
+            // Couldn't refresh the sign-in (e.g. offline): fail the request with that error.
+            return handler.reject(DioException(requestOptions: options, error: e, type: DioExceptionType.unknown));
+          }
+          if (t != null) options.headers['Authorization'] = 'Bearer $t';
         }
         handler.next(options);
       },
       onError: (e, handler) {
-        if (e.response?.statusCode == 401 && token() != null) onUnauthorized?.call();
+        if (e.response?.statusCode == 401 && e.requestOptions.headers.containsKey('Authorization')) onUnauthorized?.call();
         handler.next(e);
       },
     ));
@@ -75,6 +82,7 @@ class ApiClient {
   }
 
   static ApiException _map(DioException e) {
+    if (e.error is ApiException) return e.error as ApiException;
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:

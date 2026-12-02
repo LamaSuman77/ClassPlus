@@ -1,12 +1,14 @@
 import type { z } from 'zod';
 import { destroyImage, verifyUploadedImage } from '../../lib/cloudinary';
 import { AppError } from '../../lib/errors';
-import { prisma } from '../../lib/prisma';
+import { col, db, newId, now } from '../../lib/firebase';
+import type { OptionDoc, SlideDoc } from '../../lib/models';
 import {
   assertNoActiveSession,
   getOwnedPresentation,
-  slideSelect,
-  touchPresentation,
+  publicSlide,
+  slidesOf,
+  type WithId,
 } from '../presentations/presentation.service';
 import { type CreateSlideBody, slideRuleIssues, type UpdateSlideBody } from './slide.schemas';
 
@@ -15,63 +17,61 @@ type UpdateInput = z.infer<typeof UpdateSlideBody>;
 
 const slideNotFound = () => AppError.notFound('Slide not found');
 
-/** Loads a slide whose presentation belongs to the lecturer (404 otherwise). */
-async function getOwnedSlide(lecturerId: string, slideId: string) {
-  const slide = await prisma.slide.findUnique({
-    where: { id: slideId },
-    include: { presentation: { select: { lecturerId: true } }, options: { orderBy: { order: 'asc' } } },
-  });
-  if (!slide || slide.presentation.lecturerId !== lecturerId) throw slideNotFound();
-  return slide;
+/** Loads a slide of one of the lecturer's presentations (404 otherwise). */
+async function getOwnedSlide(lecturerId: string, slideId: string): Promise<WithId<SlideDoc>> {
+  const snap = await col.slides().doc(slideId).get();
+  const data = snap.data();
+  if (!data || data.lecturerId !== lecturerId) throw slideNotFound();
+  return { ...data, id: snap.id };
 }
 
 export async function createSlide(lecturerId: string, presentationId: string, input: CreateInput) {
-  await getOwnedPresentation(lecturerId, presentationId);
-  await assertNoActiveSession(presentationId);
+  assertNoActiveSession(await getOwnedPresentation(lecturerId, presentationId));
   const imageUrl = input.imageUrl ? await verifyUploadedImage(input.imageUrl, 'slide', lecturerId) : null;
 
-  return prisma.$transaction(async (tx) => {
-    const last = await tx.slide.findFirst({
-      where: { presentationId },
-      orderBy: { order: 'desc' },
-      select: { order: true },
-    });
-    const slide = await tx.slide.create({
-      data: {
-        presentationId,
-        order: (last?.order ?? -1) + 1,
-        type: input.type,
-        question: input.question,
-        imageUrl,
-        options: {
-          create: input.options.map((o, i) => ({ order: i, label: o.label, isCorrect: o.isCorrect })),
-        },
-      },
-      select: slideSelect,
-    });
-    await touchPresentation(presentationId, tx);
-    return slide;
+  return db.runTransaction(async (tx) => {
+    // Re-checked inside the transaction so a session started meanwhile still blocks the edit.
+    const presentation = await getOwnedPresentation(lecturerId, presentationId, tx);
+    assertNoActiveSession(presentation);
+    const at = now();
+    const ref = col.slides().doc();
+    const slide: SlideDoc = {
+      presentationId,
+      lecturerId,
+      order: presentation.slideCount,
+      type: input.type,
+      question: input.question,
+      imageUrl,
+      options: input.options.map((o) => ({ id: newId(), label: o.label, isCorrect: o.isCorrect })),
+      createdAt: at,
+      updatedAt: at,
+    };
+    tx.create(ref, slide);
+    tx.update(col.presentations().doc(presentationId), { slideCount: presentation.slideCount + 1, updatedAt: at });
+    return publicSlide({ ...slide, id: ref.id });
   });
 }
 
 export async function updateSlide(lecturerId: string, slideId: string, input: UpdateInput) {
   const slide = await getOwnedSlide(lecturerId, slideId);
-  await assertNoActiveSession(slide.presentationId);
+  assertNoActiveSession(await getOwnedPresentation(lecturerId, slide.presentationId));
 
   const type = input.type ?? slide.type;
-  const options = input.options ?? slide.options.map((o) => ({ id: o.id, label: o.label, isCorrect: o.isCorrect }));
+  const options = input.options ?? slide.options;
 
   const issues = slideRuleIssues(type, options);
   if (issues.length > 0) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Request validation failed', issues);
   }
 
+  let nextOptions: OptionDoc[] | undefined;
   if (input.options) {
     const existingIds = new Set(slide.options.map((o) => o.id));
     const givenIds = input.options.flatMap((o) => (o.id ? [o.id] : []));
     if (new Set(givenIds).size !== givenIds.length) throw AppError.badRequest('Duplicate option ids');
     const foreign = givenIds.filter((id) => !existingIds.has(id));
     if (foreign.length > 0) throw AppError.badRequest('Option ids must belong to this slide', { ids: foreign });
+    nextOptions = input.options.map((o) => ({ id: o.id ?? newId(), label: o.label, isCorrect: o.isCorrect }));
   }
 
   // Only new images need checking; re-sending the current URL is a no-op.
@@ -80,71 +80,60 @@ export async function updateSlide(lecturerId: string, slideId: string, input: Up
     imageUrl = await verifyUploadedImage(imageUrl, 'slide', lecturerId);
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
-    if (input.options) {
-      const keep = new Set(input.options.flatMap((o) => (o.id ? [o.id] : [])));
-      // Removing an option also removes the past responses that chose it (cascade).
-      await tx.option.deleteMany({ where: { slideId, id: { notIn: [...keep] } } });
-      for (const [i, o] of input.options.entries()) {
-        if (o.id) {
-          await tx.option.update({ where: { id: o.id }, data: { order: i, label: o.label, isCorrect: o.isCorrect } });
-        } else {
-          await tx.option.create({ data: { slideId, order: i, label: o.label, isCorrect: o.isCorrect } });
-        }
-      }
-    }
-    const updated = await tx.slide.update({
-      where: { id: slideId },
-      data: {
-        ...(input.type !== undefined ? { type: input.type } : {}),
-        ...(input.question !== undefined ? { question: input.question } : {}),
-        ...(imageUrl !== undefined ? { imageUrl } : {}),
-      },
-      select: slideSelect,
-    });
-    await touchPresentation(slide.presentationId, tx);
-    return updated;
+  const changes: Partial<SlideDoc> = {
+    ...(input.type !== undefined ? { type: input.type } : {}),
+    ...(input.question !== undefined ? { question: input.question } : {}),
+    ...(imageUrl !== undefined ? { imageUrl } : {}),
+    ...(nextOptions ? { options: nextOptions } : {}),
+  };
+
+  const updated = await db.runTransaction(async (tx) => {
+    const presentation = await getOwnedPresentation(lecturerId, slide.presentationId, tx);
+    assertNoActiveSession(presentation);
+    const current = await tx.get(col.slides().doc(slideId));
+    if (!current.exists) throw slideNotFound();
+    const at = now();
+    tx.update(current.ref, { ...changes, updatedAt: at });
+    tx.update(col.presentations().doc(slide.presentationId), { updatedAt: at });
+    return { ...current.data()!, ...changes, id: slideId };
   });
   if (imageUrl !== undefined && slide.imageUrl && slide.imageUrl !== imageUrl) void destroyImage(slide.imageUrl);
-  return updated;
+  return publicSlide(updated);
 }
 
 export async function deleteSlide(lecturerId: string, slideId: string) {
   const slide = await getOwnedSlide(lecturerId, slideId);
-  await assertNoActiveSession(slide.presentationId);
 
-  await prisma.$transaction(async (tx) => {
-    await tx.slide.delete({ where: { id: slideId } });
+  await db.runTransaction(async (tx) => {
+    const presentation = await getOwnedPresentation(lecturerId, slide.presentationId, tx);
+    assertNoActiveSession(presentation);
+    const slides = await slidesOf(slide.presentationId, tx);
+    if (!slides.some((s) => s.id === slideId)) throw slideNotFound();
+    tx.delete(col.slides().doc(slideId));
     // Keep order contiguous (0..n-1).
-    const remaining = await tx.slide.findMany({
-      where: { presentationId: slide.presentationId },
-      orderBy: { order: 'asc' },
-      select: { id: true },
+    const remaining = slides.filter((s) => s.id !== slideId);
+    remaining.forEach((s, i) => {
+      if (s.order !== i) tx.update(col.slides().doc(s.id), { order: i });
     });
-    for (const [i, s] of remaining.entries()) {
-      await tx.slide.update({ where: { id: s.id }, data: { order: i } });
-    }
-    await touchPresentation(slide.presentationId, tx);
+    tx.update(col.presentations().doc(slide.presentationId), { slideCount: remaining.length, updatedAt: now() });
   });
-  void destroyImage(slide.imageUrl);
+  if (slide.imageUrl) void destroyImage(slide.imageUrl);
 }
 
 /** slideIds must be exactly the presentation's slides, in the new order. */
 export async function reorderSlides(lecturerId: string, presentationId: string, slideIds: string[]) {
-  await getOwnedPresentation(lecturerId, presentationId);
-  await assertNoActiveSession(presentationId);
-
-  return prisma.$transaction(async (tx) => {
-    const current = await tx.slide.findMany({ where: { presentationId }, select: { id: true } });
-    const currentIds = new Set(current.map((s) => s.id));
-    const sameSet = slideIds.length === currentIds.size && slideIds.every((id) => currentIds.has(id));
+  return db.runTransaction(async (tx) => {
+    const presentation = await getOwnedPresentation(lecturerId, presentationId, tx);
+    assertNoActiveSession(presentation);
+    const current = await slidesOf(presentationId, tx);
+    const byId = new Map(current.map((s) => [s.id, s]));
+    const sameSet = slideIds.length === byId.size && slideIds.every((id) => byId.has(id));
     if (!sameSet) {
       throw AppError.badRequest('slideIds must list every slide of this presentation exactly once');
     }
-    for (const [i, id] of slideIds.entries()) {
-      await tx.slide.update({ where: { id }, data: { order: i } });
-    }
-    await touchPresentation(presentationId, tx);
-    return tx.slide.findMany({ where: { presentationId }, orderBy: { order: 'asc' }, select: slideSelect });
+    const at = now();
+    slideIds.forEach((id, i) => tx.update(col.slides().doc(id), { order: i, updatedAt: at }));
+    tx.update(col.presentations().doc(presentationId), { updatedAt: at });
+    return slideIds.map((id, i) => publicSlide({ ...byId.get(id)!, order: i }));
   });
 }

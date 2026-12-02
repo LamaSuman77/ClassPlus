@@ -14,12 +14,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_auth_gateway.dart';
+
 Future<Widget> _app(Widget screen) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => screen)]);
   return ProviderScope(
-    overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+    overrides: [sharedPrefsProvider.overrideWithValue(prefs), authGatewayProvider.overrideWithValue(FakeAuthGateway())],
     child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
   );
 }

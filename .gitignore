@@ -11,8 +11,11 @@ apps/mobile/.flutter-plugins*
 apps/mobile/ios/Pods/
 apps/mobile/android/.gradle/
 apps/mobile/android/local.properties
-# Prisma generated client
-apps/server/src/generated/
+# Firebase: service-account keys are secrets; emulator logs
+serviceAccountKey.json
+*firebase-adminsdk*.json
+*-debug.log
+.firebase/
 .idea/
 *.iml
 *.broken-bak/

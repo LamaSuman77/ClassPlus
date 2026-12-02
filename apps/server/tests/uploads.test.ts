@@ -1,14 +1,12 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { signParams } from '../src/lib/cloudinary';
-import { prisma } from '../src/lib/prisma';
 import { auth, avatarImage, cloudUrl, mockCloudinary, pollSlide, registerLecturer, resetDb, slideImage } from './helpers';
 
 const app = createApp();
 
 beforeEach(resetDb);
 afterEach(() => jest.restoreAllMocks());
-afterAll(() => prisma.$disconnect());
 
 const destroyCalls = (spy: jest.SpyInstance) =>
   spy.mock.calls.filter(([url]) => String(url).endsWith('/image/destroy')).map(([, init]) => String((init as RequestInit).body));

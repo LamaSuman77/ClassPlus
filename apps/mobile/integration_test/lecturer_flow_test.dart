@@ -18,6 +18,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import 'emulator_auth.dart';
+
 Future<void> pumpUntil(WidgetTester tester, Finder finder, {Duration timeout = const Duration(seconds: 20)}) async {
   final end = DateTime.now().add(timeout);
   while (DateTime.now().isBefore(end)) {
@@ -71,11 +73,7 @@ class SimStudent {
 /// Ends a session left active by an earlier (failed) run, so "Present" opens a fresh waiting room.
 Future<void> endLeftoverSession() async {
   final dio = Dio(BaseOptions(baseUrl: AppConfig.apiBase));
-  final login = await dio.post<Map<String, dynamic>>(
-    '/auth/login',
-    data: {'email': 'demo@classpluse.app', 'password': 'Password123!'},
-  );
-  final token = login.data!['token'] as String;
+  final token = await demoIdToken();
   final auth = Options(headers: {'Authorization': 'Bearer $token'});
   final list = await dio.get<List<dynamic>>('/presentations', options: auth);
   final loops = list.data!.cast<Map<String, dynamic>>().firstWhere((p) => p['title'] == 'POP Lecture 4: Loops');
@@ -120,7 +118,10 @@ void main() {
     });
 
     await tester.pumpWidget(ProviderScope(
-      overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        authGatewayProvider.overrideWithValue(emulatorAuthGateway()),
+      ],
       child: const ClassPluseApp(),
     ));
 

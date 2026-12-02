@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All app data is read and written by the ClassPluse server through the Admin SDK,
+    // which bypasses these rules. Clients get no direct access, except that a teacher may
+    // read their own profile (same rule as the team's original backend).
+    match /teachers/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

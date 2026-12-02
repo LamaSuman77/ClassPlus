@@ -1,12 +1,16 @@
-// Runs before each test file: point Prisma at the test database.
+// Runs before each test file: point the server at the Firebase emulators (never the real project).
+// `npm test` starts the emulators and sets the *_EMULATOR_HOST variables; `npm run test:jest`
+// expects them to be running already on the default ports.
 import 'dotenv/config';
 
 process.env.NODE_ENV = 'test';
-if (process.env.TEST_DATABASE_URL) {
-  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-}
-process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123456';
-process.env.BCRYPT_ROUNDS = '4'; // fast hashing in tests
+process.env.FIREBASE_PROJECT_ID = 'demo-classpluse';
+process.env.GCLOUD_PROJECT = 'demo-classpluse';
+process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8080';
+process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9099';
+process.env.FIREBASE_SERVICE_ACCOUNT = '';
+// Not on Google Cloud: skip the metadata-server probe (only produces warnings).
+process.env.METADATA_SERVER_DETECTION = 'none';
 process.env.AUTH_RATE_LIMIT = '1000';
 // Never talk to the real Cloudinary account from tests; fetch is mocked where needed.
 process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';

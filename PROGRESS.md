@@ -170,17 +170,59 @@
 - New `PATCH /auth/me` also lets the name be changed (no UI for that yet).
 - iOS: added the photo-library permission text and widened the camera text (QR scan or photo).
 
-## Verification status (2026-11-21)
+## Phase 8 — Move to Firebase (Auth + Firestore) ✅ (2026-11-24)
+Stack change approved by the user ("go opt B"): Postgres/Prisma and our own JWT login replaced by
+the team's Firebase project `classplus-0707`. Express, Socket.io and Cloudinary stay. Free Spark plan.
+- [x] Server: `firebase-admin` (Auth `verifyIdToken` + Firestore); removed Prisma, pg, bcrypt, jsonwebtoken,
+      docker-compose. Same REST/Socket.io responses as before, so the app's screens didn't change.
+- [x] Auth: sign-up/login happen in Firebase Auth in the app; `POST /auth/register { name }` creates
+      `teachers/{uid}` (team's shape + `avatarUrl`) and sets the `role: teacher` claim; `/auth/login` removed.
+      Lecturer routes and the lecturer socket take a Firebase ID token.
+- [x] Firestore data model (README "Data model"); `firestore.rules` denies direct client access except a
+      teacher reading their own profile (as in the team's rules).
+- [x] Tests run on the Firebase emulators (`npm test` starts and stops them; `demo-classpluse` project).
+- [x] App: `firebase_core` + `firebase_auth` (same versions as the team's app), `AuthGateway` with a
+      Firebase implementation and a REST one for tests; API client and lecturer socket fetch a fresh
+      ID token per request / per (re)connect.
+- [x] README rewritten for setup with a service-account key or the emulators.
+
+### Decisions / notes (please review)
+- **Session slides are copied into the session** when it starts (editing is blocked while a session is
+  active anyway). The summary always shows what was asked; editing a presentation later no longer
+  changes or deletes past results.
+- **Uniqueness without SQL constraints:** `sessionCodes/{code}` claimed in a transaction (unique among
+  active sessions); `presentations.activeSessionId` (one active session per presentation, edit lock);
+  response doc id `{slideId}_{participantId}` (one answer per student per question).
+- **No composite indexes:** lists are sorted in code, live counts use `count()` aggregation queries on
+  equality filters only, so nothing has to be deployed to Firestore besides the data.
+- **Slides are a top-level collection** (`slides/{id}` with `presentationId`) so `PATCH /slides/:id`
+  works without a collection-group index.
+- **Ids are validated** as `[A-Za-z0-9_-]{1,64}` everywhere (path safety for Firestore). Odd ids now
+  get 400 instead of 404.
+- **Android applicationId** changed from `app.classpluse.classpluse` to `com.classplus.app`, the app
+  already registered in the team's Firebase project. It installs as a new app; uninstall the old one.
+- **iOS** isn't registered in the Firebase project yet; `flutterfire configure` needs project access.
+- **Firebase API key** in `lib/firebase_options.dart` is committed, as in the team's repo (it identifies
+  the project; it isn't a secret). Restricting it in Google Cloud console is still recommended.
+- **Service-account key** is never committed (`.gitignore` covers `serviceAccountKey.json` and
+  `*firebase-adminsdk*.json`).
+- **Signup recovery:** if the Firebase account was created but the profile wasn't (connection drop),
+  signing up again with the same password, or logging in, finishes the profile.
+- `jose` (used by firebase-admin) is ESM-only; Jest transpiles it (`jest.config.js`).
+
+## Verification status (2026-11-24, after the Firebase move)
 | Check | Result |
 |---|---|
-| Server `npm test` (REST + socket.io full-flow + uploads) | ✅ 88/88 |
+| Server `npm test` on the Firebase emulators (REST + socket.io full-flow + uploads) | ✅ 87/87, twice in a row (login tests replaced by Firebase-token tests) |
 | Server typecheck / build | ✅ |
 | `flutter analyze` | ✅ no issues |
 | `flutter test` (widgets + a11y + uploader) | ✅ 31/31 |
 | Real Cloudinary upload via the app's uploader + local server | ✅ (one-off check, images deleted) |
-| `integration_test/student_flow_test.dart` (flutter-tester, real server) | ✅ |
-| `integration_test/lecturer_flow_test.dart` (flutter-tester, real server, 2 simulated students) | ✅ |
-| Debug APK build (Android) | ✅ builds (`build/app/outputs/flutter-apk/app-debug.apk`) |
+| `integration_test/student_flow_test.dart` (flutter-tester, server + Auth/Firestore emulators) | ✅ |
+| `integration_test/lecturer_flow_test.dart` (flutter-tester, login screen → Firebase Auth emulator, 2 simulated students) | ✅ |
+| Real Firebase project `classplus-0707` (2026-11-27) | ✅ seed + Firebase Auth sign-in + /auth/me + session + student join + live answer/pulse over sockets + summary, through the local server |
+| App on a real phone against the real project | ⚠️ not verified (no phone connected) |
+| Android build with Firebase plugins | ✅ profile APK builds (`build/app/outputs/flutter-apk/app-profile.apk`, app id `com.classplus.app`) |
 | Run on the Android emulator | ⚠️ **not verified**: the Pixel 6a emulator ran out of memory on this 8 GB PC (other apps open) and stopped responding during install |
 | Real phones (1 lecturer + 2 students) | ⚠️ **not verified**: needs your devices (see README "Try a full session") |
 
@@ -191,4 +233,5 @@
 
 ## Next (suggested)
 - Run the app on real devices and adjust anything that feels off.
-- Optional: `flutter_secure_storage` for the lecturer token, auto-ending stale sessions, bundling Inter.
+- Add the service-account key and run against the real project; register iOS with `flutterfire configure`.
+- Optional: auto-ending stale sessions, bundling Inter.

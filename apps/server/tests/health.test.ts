@@ -1,12 +1,7 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { prisma } from '../src/lib/prisma';
 
 const app = createApp();
-
-afterAll(async () => {
-  await prisma.$disconnect();
-});
 
 describe('health', () => {
   it('GET /health reports ok with db up', async () => {

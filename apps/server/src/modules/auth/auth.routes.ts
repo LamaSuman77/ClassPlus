@@ -1,70 +1,72 @@
 import { Router } from 'express';
-import bcrypt from 'bcryptjs';
-import { env } from '../../config/env';
 import { destroyImage, verifyUploadedImage } from '../../lib/cloudinary';
 import { AppError } from '../../lib/errors';
-import { signLecturerToken } from '../../lib/jwt';
-import { prisma } from '../../lib/prisma';
+import { auth, col, db, iso, now } from '../../lib/firebase';
+import { logger } from '../../lib/logger';
+import type { TeacherDoc } from '../../lib/models';
 import { parse } from '../../lib/validate';
-import { lecturerIdOf, requireLecturer } from '../../middleware/auth';
+import { lecturerIdOf, requireFirebaseUser, requireLecturer } from '../../middleware/auth';
 import { authLimiter } from '../../middleware/rateLimit';
-import { LoginBody, RegisterBody, UpdateMeBody } from './auth.schemas';
+import { RegisterBody, UpdateMeBody } from './auth.schemas';
 
-const publicLecturer = { id: true, name: true, email: true, avatarUrl: true, createdAt: true } as const;
-
-// Used to keep login timing similar whether or not the email exists.
-const DUMMY_HASH = bcrypt.hashSync('dummy-password-for-timing', 4);
+export function publicLecturer(id: string, t: TeacherDoc) {
+  return { id, name: t.name, email: t.email, avatarUrl: t.avatarUrl ?? null, createdAt: iso(t.createdAt) };
+}
 
 export const authRouter = Router();
 
-authRouter.post('/register', authLimiter, async (req, res) => {
-  const body = parse(RegisterBody, req.body);
-  const existing = await prisma.lecturer.findUnique({ where: { email: body.email }, select: { id: true } });
-  if (existing) throw AppError.conflict('An account with this email already exists');
+/**
+ * Creates the teacher profile (teachers/{uid}) for the signed-in Firebase account and gives it
+ * the `role: teacher` claim. Safe to call again: an existing profile is returned unchanged.
+ */
+authRouter.post('/register', authLimiter, requireFirebaseUser, async (req, res) => {
+  const { name } = parse(RegisterBody, req.body);
+  const user = req.firebaseUser!;
+  if (!user.email) throw AppError.badRequest('This account has no email address');
 
-  const passwordHash = await bcrypt.hash(body.password, env.BCRYPT_ROUNDS);
-  const lecturer = await prisma.lecturer.create({
-    data: { name: body.name, email: body.email, passwordHash },
-    select: publicLecturer,
+  const ref = col.teachers().doc(user.uid);
+  const { teacher, created } = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists) return { teacher: snap.data()!, created: false };
+    const teacher: TeacherDoc = {
+      name,
+      email: user.email!.toLowerCase(),
+      role: 'teacher',
+      avatarUrl: null,
+      createdAt: now(),
+    };
+    tx.create(ref, teacher);
+    return { teacher, created: true };
   });
-  res.status(201).json({ token: signLecturerToken(lecturer.id), lecturer });
-});
-
-authRouter.post('/login', authLimiter, async (req, res) => {
-  const body = parse(LoginBody, req.body);
-  const lecturer = await prisma.lecturer.findUnique({ where: { email: body.email } });
-  const ok = await bcrypt.compare(body.password, lecturer?.passwordHash ?? DUMMY_HASH);
-  if (!lecturer || !ok) {
-    throw new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect');
+  if (created) {
+    try {
+      await auth.setCustomUserClaims(user.uid, { role: 'teacher' });
+    } catch (err) {
+      // The profile is what the API checks; the claim is for Firestore rules and other clients.
+      logger.warn({ err }, 'setting the teacher claim failed');
+    }
   }
-  const { passwordHash: _omit, ...publicData } = lecturer;
-  res.json({ token: signLecturerToken(lecturer.id), lecturer: publicData });
+  res.status(created ? 201 : 200).json({ lecturer: publicLecturer(user.uid, teacher) });
 });
 
-authRouter.get('/me', requireLecturer, async (req, res) => {
-  const lecturer = await prisma.lecturer.findUnique({ where: { id: lecturerIdOf(req) }, select: publicLecturer });
-  if (!lecturer) throw AppError.unauthorized();
-  res.json({ lecturer });
+authRouter.get('/me', requireLecturer, (req, res) => {
+  res.json({ lecturer: publicLecturer(lecturerIdOf(req), req.teacher!) });
 });
 
 /** Update the lecturer's name and/or avatar (avatarUrl from a signed upload, or null to remove). */
 authRouter.patch('/me', requireLecturer, async (req, res) => {
   const body = parse(UpdateMeBody, req.body);
   const id = lecturerIdOf(req);
-  const current = await prisma.lecturer.findUnique({ where: { id }, select: { avatarUrl: true } });
-  if (!current) throw AppError.unauthorized();
+  const current = req.teacher!;
 
   let avatarUrl = body.avatarUrl;
   if (avatarUrl && avatarUrl !== current.avatarUrl) avatarUrl = await verifyUploadedImage(avatarUrl, 'avatar', id);
 
-  const lecturer = await prisma.lecturer.update({
-    where: { id },
-    data: {
-      ...(body.name !== undefined ? { name: body.name } : {}),
-      ...(avatarUrl !== undefined ? { avatarUrl } : {}),
-    },
-    select: publicLecturer,
-  });
+  const changes: Partial<TeacherDoc> = {
+    ...(body.name !== undefined ? { name: body.name } : {}),
+    ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+  };
+  await col.teachers().doc(id).update(changes);
   if (avatarUrl !== undefined && current.avatarUrl && current.avatarUrl !== avatarUrl) void destroyImage(current.avatarUrl);
-  res.json({ lecturer });
+  res.json({ lecturer: publicLecturer(id, { ...current, ...changes }) });
 });

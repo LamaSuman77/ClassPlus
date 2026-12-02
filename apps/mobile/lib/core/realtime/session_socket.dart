@@ -27,7 +27,9 @@ class AckResult {
 /// Wraps a socket.io client for one session. Reconnects automatically; the server re-sends the
 /// latest state on every (re)connect, so callers only need to listen.
 class SessionSocket {
-  SessionSocket({required Map<String, dynamic> auth, String? url}) {
+  /// [auth] is sent on connect. [authProvider], if given, is called before every (re)connect
+  /// instead, so a lecturer's short-lived Firebase ID token is fresh each time.
+  SessionSocket({Map<String, dynamic> auth = const {}, Future<Map<String, dynamic>> Function()? authProvider, String? url}) {
     _socket = _zone.run(() => io.io(
           url ?? AppConfig.serverUrl,
           io.OptionBuilder()
@@ -40,6 +42,11 @@ class SessionSocket {
               .enableForceNew()
               .build(),
         ));
+    if (authProvider != null) {
+      _socket.auth = (dynamic send) {
+        authProvider().then((a) => send(a), onError: (Object _) => send(<String, dynamic>{}));
+      };
+    }
 
     _socket.onConnect((_) => _setStatus(ConnectionStatus.connected));
     _socket.onDisconnect((_) {

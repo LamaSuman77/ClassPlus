@@ -1,18 +1,18 @@
 import { Router } from 'express';
-import { prisma } from '../lib/prisma';
+import { db } from '../lib/firebase';
 
 export const healthRouter = Router();
 
 healthRouter.get('/', async (_req, res) => {
-  let db: 'up' | 'down' = 'up';
+  let firestore: 'up' | 'down' = 'up';
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await db.collection('_health').doc('ping').get();
   } catch {
-    db = 'down';
+    firestore = 'down';
   }
-  res.status(db === 'up' ? 200 : 503).json({
-    status: db === 'up' ? 'ok' : 'degraded',
-    db,
+  res.status(firestore === 'up' ? 200 : 503).json({
+    status: firestore === 'up' ? 'ok' : 'degraded',
+    db: firestore,
     uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
   });

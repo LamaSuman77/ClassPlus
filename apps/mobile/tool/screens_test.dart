@@ -6,6 +6,7 @@
 // a stand-in for Inter, and the Material Icons font.
 import 'dart:io';
 
+import 'package:classpluse/core/auth/auth_gateway.dart';
 import 'package:classpluse/core/models.dart';
 import 'package:classpluse/core/providers.dart';
 import 'package:classpluse/core/realtime/session_socket.dart';
@@ -29,6 +30,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../test/support/fake_auth_gateway.dart';
 
 // ---------------------------------------------------------------- canned data
 
@@ -127,7 +130,11 @@ Future<void> _shot(
 
   final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => screen)]);
   await tester.pumpWidget(ProviderScope(
-    overrides: [sharedPrefsProvider.overrideWithValue(sp), ...overrides.cast()],
+    overrides: [
+      sharedPrefsProvider.overrideWithValue(sp),
+      authGatewayProvider.overrideWithValue(FakeAuthGateway(user: const AuthUser(uid: 'l1'))),
+      ...overrides.cast(),
+    ],
     child: MaterialApp.router(theme: buildAppTheme(), debugShowCheckedModeBanner: false, routerConfig: router),
   ));
   await tester.pump(const Duration(milliseconds: 50));
@@ -137,7 +144,6 @@ Future<void> _shot(
 }
 
 const _loggedIn = {
-  'lecturer.token': 'x',
   'lecturer.profile': '{"id":"l1","name":"Suren Thapa","email":"demo@classpluse.app","avatarUrl":null}',
 };
 

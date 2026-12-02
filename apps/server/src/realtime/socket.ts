@@ -5,25 +5,27 @@ import { z } from 'zod';
 import { env } from '../config/env';
 import { corsOrigin } from '../app';
 import { AppError } from '../lib/errors';
-import { verifyLecturerToken } from '../lib/jwt';
 import { logger } from '../lib/logger';
-import { prisma } from '../lib/prisma';
+import { col, now, pulseOf, responsesOf } from '../lib/firebase';
+import { DocId } from '../lib/validate';
+import { verifyFirebaseToken } from '../middleware/auth';
 import { hashToken } from '../lib/tokens';
 import {
   buildState,
+  endSession,
   loadSession,
+  type LoadedSession,
   participantCount,
   pulseFor,
   resultsFor,
-  type SessionWithSlides,
 } from '../modules/sessions/session.service';
 import { setRealtime } from './registry';
 import { KeyedThrottle } from './throttle';
 
 /** Payloads (validated with zod). */
-const AnswerPayload = z.object({ slideId: z.string().min(1).max(64), optionId: z.string().min(1).max(64) });
+const AnswerPayload = z.object({ slideId: DocId, optionId: DocId });
 const PulsePayload = z.object({ state: z.enum(['FOLLOWING', 'LOST']) });
-const GotoPayload = z.object({ slideId: z.string().min(1).max(64) });
+const GotoPayload = z.object({ slideId: DocId });
 const TogglePayload = z.object({ show: z.boolean() });
 
 type Ack = (res: { ok: true; [k: string]: unknown } | { ok: false; error: { code: string; message: string } }) => void;
@@ -69,12 +71,9 @@ export function attachRealtime(server: http.Server) {
 
   function scheduleResults(sessionId: string) {
     throttle.run(`results:${sessionId}`, async () => {
-      const session = await prisma.session.findUnique({
-        where: { id: sessionId },
-        select: { currentSlideId: true, showResultsToStudents: true },
-      });
+      const session = await loadSession(sessionId);
       if (!session?.currentSlideId) return;
-      const results = await resultsFor(sessionId, session.currentSlideId);
+      const results = await resultsFor(session, session.currentSlideId);
       // Students only receive results when the lecturer has switched them on.
       io.to(session.showResultsToStudents ? room(sessionId) : lecturerRoom(sessionId)).emit('results:update', results);
     });
@@ -95,23 +94,21 @@ export function attachRealtime(server: http.Server) {
     try {
       const authData = (socket.handshake.auth ?? {}) as Record<string, unknown>;
       if (typeof authData.participantToken === 'string') {
-        const participant = await prisma.participant.findUnique({
-          where: { anonToken: hashToken(authData.participantToken) },
-          include: { session: { select: { status: true } } },
-        });
+        const participant = (await col.participants().doc(hashToken(authData.participantToken)).get()).data();
         if (!participant) return next(socketError('UNAUTHORIZED', 'Invalid participant token'));
-        if (participant.session.status === 'ENDED') return next(socketError('SESSION_ENDED', 'This session has ended'));
-        socket.data = { role: 'student', sessionId: participant.sessionId, participantId: participant.id };
+        const session = await loadSession(participant.sessionId);
+        if (!session) return next(socketError('UNAUTHORIZED', 'Invalid participant token'));
+        if (session.status === 'ENDED') return next(socketError('SESSION_ENDED', 'This session has ended'));
+        socket.data = { role: 'student', sessionId: participant.sessionId, participantId: participant.participantId };
         return next();
       }
       if (typeof authData.token === 'string' && typeof authData.sessionId === 'string') {
-        const lecturerId = verifyLecturerToken(authData.token);
-        if (!lecturerId) return next(socketError('UNAUTHORIZED', 'Invalid or expired token'));
-        const session = await prisma.session.findUnique({
-          where: { id: authData.sessionId },
-          select: { presentation: { select: { lecturerId: true } } },
-        });
-        if (!session || session.presentation.lecturerId !== lecturerId) {
+        const user = await verifyFirebaseToken(authData.token);
+        if (!user) return next(socketError('UNAUTHORIZED', 'Invalid or expired token'));
+        const lecturerId = user.uid;
+        const parsedId = DocId.safeParse(authData.sessionId);
+        const session = parsedId.success ? await loadSession(parsedId.data) : null;
+        if (!session || session.lecturerId !== lecturerId) {
           return next(socketError('NOT_FOUND', 'Session not found'));
         }
         socket.data = { role: 'lecturer', sessionId: authData.sessionId, lecturerId };
@@ -166,9 +163,9 @@ export function attachRealtime(server: http.Server) {
       const session = await requireSession(sessionId);
       if (session.status === 'ENDED') throw new AppError(409, 'SESSION_ENDED', 'This session has ended');
       if (session.status === 'WAITING') {
-        const first = session.presentation.slides[0];
+        const first = session.slides[0];
         if (!first) throw new AppError(400, 'NO_SLIDES', 'This presentation has no slides');
-        await prisma.session.update({ where: { id: sessionId }, data: { status: 'LIVE', currentSlideId: first.id } });
+        await col.sessions().doc(sessionId).update({ status: 'LIVE', currentSlideId: first.id });
       }
       await broadcastState(sessionId);
       scheduleResults(sessionId);
@@ -176,11 +173,11 @@ export function attachRealtime(server: http.Server) {
 
     on('slide:next', 'lecturer', async () => {
       const session = await requireLive(sessionId);
-      const slides = session.presentation.slides;
+      const slides = session.slides;
       const index = slides.findIndex((s) => s.id === session.currentSlideId);
       const next = slides[index + 1];
       if (!next) throw new AppError(409, 'NO_MORE_SLIDES', 'This is the last slide');
-      await prisma.session.update({ where: { id: sessionId }, data: { currentSlideId: next.id } });
+      await col.sessions().doc(sessionId).update({ currentSlideId: next.id });
       await broadcastState(sessionId);
       scheduleResults(sessionId);
     });
@@ -188,10 +185,10 @@ export function attachRealtime(server: http.Server) {
     on('slide:goto', 'lecturer', async (payload) => {
       const { slideId } = GotoPayload.parse(payload);
       const session = await requireLive(sessionId);
-      if (!session.presentation.slides.some((s) => s.id === slideId)) {
+      if (!session.slides.some((s) => s.id === slideId)) {
         throw new AppError(404, 'NOT_FOUND', 'Slide not found in this session');
       }
-      await prisma.session.update({ where: { id: sessionId }, data: { currentSlideId: slideId } });
+      await col.sessions().doc(sessionId).update({ currentSlideId: slideId });
       await broadcastState(sessionId);
       scheduleResults(sessionId);
     });
@@ -200,17 +197,15 @@ export function attachRealtime(server: http.Server) {
       const { show } = TogglePayload.parse(payload);
       const session = await requireSession(sessionId);
       if (session.status === 'ENDED') throw new AppError(409, 'SESSION_ENDED', 'This session has ended');
-      await prisma.session.update({ where: { id: sessionId }, data: { showResultsToStudents: show } });
+      await col.sessions().doc(sessionId).update({ showResultsToStudents: show });
       await broadcastState(sessionId);
       scheduleResults(sessionId);
       return { show };
     });
 
     on('session:end', 'lecturer', async () => {
-      const session = await requireSession(sessionId);
-      if (session.status !== 'ENDED') {
-        await prisma.session.update({ where: { id: sessionId }, data: { status: 'ENDED', endedAt: new Date() } });
-      }
+      await requireSession(sessionId);
+      await endSession(sessionId);
       io.to(room(sessionId)).emit('session:ended', { sessionId });
       // Students are done; lecturers stay connected to read the summary if they want.
       const sockets = await io.in(room(sessionId)).except(lecturerRoom(sessionId)).fetchSockets();
@@ -225,16 +220,13 @@ export function attachRealtime(server: http.Server) {
       if (session.currentSlideId !== slideId) {
         throw new AppError(409, 'SLIDE_CLOSED', 'This question is closed');
       }
-      const slide = session.presentation.slides.find((s) => s.id === slideId);
+      const slide = session.slides.find((s) => s.id === slideId);
       if (!slide?.options.some((o) => o.id === optionId)) {
         throw new AppError(400, 'INVALID_OPTION', 'That option does not belong to this question');
       }
       const participantId = socket.data.participantId!;
-      await prisma.response.upsert({
-        where: { participantId_slideId: { participantId, slideId } },
-        create: { sessionId, slideId, participantId, optionId },
-        update: { optionId },
-      });
+      // One doc per student per question: a new answer replaces the old one.
+      await responsesOf(sessionId).doc(`${slideId}_${participantId}`).set({ slideId, optionId, participantId, updatedAt: now() });
       scheduleResults(sessionId);
       return { slideId, optionId };
     });
@@ -245,11 +237,7 @@ export function attachRealtime(server: http.Server) {
       if (session.status === 'ENDED') throw new AppError(409, 'SESSION_ENDED', 'This session has ended');
       const participantId = socket.data.participantId!;
       // Only the current state per student counts.
-      await prisma.pulseState.upsert({
-        where: { participantId },
-        create: { participantId, sessionId, state },
-        update: { state },
-      });
+      await pulseOf(sessionId).doc(participantId).set({ state, updatedAt: now() });
       schedulePulse(sessionId);
       return { state };
     });
@@ -265,22 +253,21 @@ export function attachRealtime(server: http.Server) {
 
     const canSeeResults = role === 'lecturer' || session.showResultsToStudents;
     if (session.currentSlideId && canSeeResults) {
-      socket.emit('results:update', await resultsFor(sessionId, session.currentSlideId));
+      socket.emit('results:update', await resultsFor(session, session.currentSlideId));
     }
     if (role === 'lecturer') {
       socket.emit('pulse:update', await pulseFor(sessionId));
     } else if (participantId) {
       // Let a reconnecting student restore their own selection and pulse.
-      const [answer, pulse] = await Promise.all([
-        session.currentSlideId
-          ? prisma.response.findUnique({
-              where: { participantId_slideId: { participantId, slideId: session.currentSlideId } },
-              select: { slideId: true, optionId: true },
-            })
-          : null,
-        prisma.pulseState.findUnique({ where: { participantId }, select: { state: true } }),
+      const [answerSnap, pulseSnap] = await Promise.all([
+        session.currentSlideId ? responsesOf(sessionId).doc(`${session.currentSlideId}_${participantId}`).get() : null,
+        pulseOf(sessionId).doc(participantId).get(),
       ]);
-      socket.emit('me:state', { answer, pulse: pulse?.state ?? null });
+      const answer = answerSnap?.data();
+      socket.emit('me:state', {
+        answer: answer ? { slideId: answer.slideId, optionId: answer.optionId } : null,
+        pulse: pulseSnap.data()?.state ?? null,
+      });
     }
   }
 
@@ -294,7 +281,7 @@ export function attachRealtime(server: http.Server) {
   };
 }
 
-async function requireSession(sessionId: string): Promise<SessionWithSlides> {
+async function requireSession(sessionId: string): Promise<LoadedSession> {
   const session = await loadSession(sessionId);
   if (!session) throw AppError.notFound('Session not found');
   return session;

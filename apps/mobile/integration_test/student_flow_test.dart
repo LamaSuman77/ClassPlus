@@ -19,6 +19,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import 'emulator_auth.dart';
+
 /// Pumps until [finder] matches or [timeout] passes (the app has live sockets, so
 /// pumpAndSettle is not suitable).
 Future<void> pumpUntil(WidgetTester tester, Finder finder, {Duration timeout = const Duration(seconds: 20)}) async {
@@ -40,11 +42,7 @@ class LecturerDriver {
   final results = <Map<String, dynamic>>[];
 
   Future<void> startSession() async {
-    final login = await dio.post<Map<String, dynamic>>(
-      '/auth/login',
-      data: {'email': 'demo@classpluse.app', 'password': 'Password123!'},
-    );
-    token = login.data!['token'] as String;
+    token = await demoIdToken();
     final auth = Options(headers: {'Authorization': 'Bearer $token'});
     final list = await dio.get<List<dynamic>>('/presentations', options: auth);
     final loops = list.data!.cast<Map<String, dynamic>>().firstWhere((p) => p['title'] == 'POP Lecture 4: Loops');
@@ -98,7 +96,10 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
     await tester.pumpWidget(ProviderScope(
-      overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        authGatewayProvider.overrideWithValue(emulatorAuthGateway()),
+      ],
       child: const ClassPluseApp(),
     ));
     await pumpUntil(tester, find.byKey(const ValueKey('welcome-join')));

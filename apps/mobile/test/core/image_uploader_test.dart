@@ -48,7 +48,7 @@ void main() {
   setUp(() {
     server = FakeAdapter((o, _) => json(signature));
     cloud = FakeAdapter((o, _) => json({'secure_url': 'https://res.cloudinary.com/test-cloud/image/upload/v1/classpluse/slides/l1/x.jpg'}));
-    final api = ApiClient(token: () => 'jwt-token', dio: Dio(BaseOptions(baseUrl: 'http://server/api/v1'))..httpClientAdapter = server);
+    final api = ApiClient(token: () async => 'jwt-token', dio: Dio(BaseOptions(baseUrl: 'http://server/api/v1'))..httpClientAdapter = server);
     uploader = ImageUploader(api, dio: Dio()..httpClientAdapter = cloud);
   });
 
@@ -90,7 +90,7 @@ void main() {
 
   test("passes on Cloudinary's error message", () async {
     cloud = FakeAdapter((o, _) => json({'error': {'message': 'Invalid Signature abc123'}}, 401));
-    final api = ApiClient(token: () => 'jwt', dio: Dio(BaseOptions(baseUrl: 'http://server/api/v1'))..httpClientAdapter = server);
+    final api = ApiClient(token: () async => 'jwt', dio: Dio(BaseOptions(baseUrl: 'http://server/api/v1'))..httpClientAdapter = server);
     uploader = ImageUploader(api, dio: Dio()..httpClientAdapter = cloud);
     await expectLater(
       uploader.upload(UploadKind.slide, bytes: [1], filename: 'a.png'),
@@ -100,7 +100,7 @@ void main() {
 
   test('passes on server errors such as uploads being disabled', () async {
     server = FakeAdapter((o, _) => json({'error': {'code': 'UPLOADS_DISABLED', 'message': 'Image uploads are not set up on this server'}}, 503));
-    final api = ApiClient(token: () => 'jwt', dio: Dio(BaseOptions(baseUrl: 'http://server/api/v1'))..httpClientAdapter = server);
+    final api = ApiClient(token: () async => 'jwt', dio: Dio(BaseOptions(baseUrl: 'http://server/api/v1'))..httpClientAdapter = server);
     uploader = ImageUploader(api, dio: Dio()..httpClientAdapter = cloud);
     await expectLater(
       uploader.upload(UploadKind.slide, bytes: [1], filename: 'a.png'),

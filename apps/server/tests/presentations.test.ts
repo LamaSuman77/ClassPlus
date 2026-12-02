@@ -1,12 +1,11 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { prisma } from '../src/lib/prisma';
+import { col } from '../src/lib/firebase';
 import { auth, pollSlide, quizSlide, registerLecturer, resetDb } from './helpers';
 
 const app = createApp();
 
 beforeEach(resetDb);
-afterAll(() => prisma.$disconnect());
 
 async function createPresentation(token: string, title = 'POP Lecture 4: Loops') {
   const res = await request(app).post('/api/v1/presentations').set(auth(token)).send({ title });
@@ -50,7 +49,7 @@ describe('presentations', () => {
 
     await request(app).delete(`/api/v1/presentations/${created.id}`).set(auth(token)).expect(204);
     await request(app).get(`/api/v1/presentations/${created.id}`).set(auth(token)).expect(404);
-    expect(await prisma.slide.count()).toBe(0); // cascade
+    expect((await col.slides().count().get()).data().count).toBe(0); // slides deleted too
   });
 
   it('lists most recently updated first', async () => {
@@ -87,14 +86,15 @@ describe('presentations', () => {
       const res = await r.set(auth(intruder.token));
       expect(res.status).toBe(404);
     }
-    const still = await prisma.presentation.findUniqueOrThrow({ where: { id: p.id } });
-    expect(still.title).toBe('POP Lecture 4: Loops');
+    const still = (await col.presentations().doc(p.id).get()).data();
+    expect(still?.title).toBe('POP Lecture 4: Loops');
   });
 
   it('blocks deleting/editing while a session is active', async () => {
     const { token } = await registerLecturer(app);
     const p = await createPresentation(token);
-    await prisma.session.create({ data: { presentationId: p.id, code: '123456', status: 'LIVE' } });
+    await request(app).post(`/api/v1/presentations/${p.id}/slides`).set(auth(token)).send(pollSlide).expect(201);
+    await request(app).post('/api/v1/sessions').set(auth(token)).send({ presentationId: p.id }).expect(201);
 
     const del = await request(app).delete(`/api/v1/presentations/${p.id}`).set(auth(token));
     expect(del.status).toBe(409);

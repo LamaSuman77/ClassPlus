@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
 import '../../core/realtime/session_socket.dart';
-import '../auth/auth_controller.dart';
+import '../../core/providers.dart';
 
 class LecturerLiveState {
   const LecturerLiveState({
@@ -70,8 +70,8 @@ class LecturerLiveController extends Notifier<LecturerLiveState> {
 
   @override
   LecturerLiveState build() {
-    final token = ref.read(authControllerProvider).token;
-    final socket = SessionSocket(auth: {'token': token, 'sessionId': sessionId});
+    final gateway = ref.read(authGatewayProvider);
+    final socket = SessionSocket(authProvider: () async => {'token': await gateway.idToken(), 'sessionId': sessionId});
     _socket = socket;
 
     socket.on('session:state', (d) => state = state.copyWith(live: LiveState.fromJson(d)));

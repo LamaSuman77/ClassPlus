@@ -1,13 +1,14 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { prisma } from '../src/lib/prisma';
+import { col } from '../src/lib/firebase';
+import * as tokens from '../src/lib/tokens';
 import { hashToken } from '../src/lib/tokens';
+import { endSession } from '../src/modules/sessions/session.service';
 import { auth, pollSlide, quizSlide, registerLecturer, resetDb } from './helpers';
 
 const app = createApp();
 
 beforeEach(resetDb);
-afterAll(() => prisma.$disconnect());
 
 async function presentationWithSlides(token: string, slides = [pollSlide, quizSlide]) {
   const p = await request(app).post('/api/v1/presentations').set(auth(token)).send({ title: 'Loops' });
@@ -53,21 +54,48 @@ describe('POST /sessions', () => {
   });
 });
 
-describe('session code uniqueness (DB level)', () => {
-  it('allows a code to be reused only after the earlier session ended', async () => {
+describe('session code uniqueness', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('picks another code while one is taken by an active session, and reuses it after that session ended', async () => {
     const { token } = await registerLecturer(app);
     const a = await presentationWithSlides(token);
     const b = await presentationWithSlides(token);
-    await prisma.session.create({ data: { presentationId: a, code: '111111' } });
-    await expect(prisma.session.create({ data: { presentationId: b, code: '111111' } })).rejects.toThrow();
-    await prisma.session.updateMany({ where: { code: '111111' }, data: { status: 'ENDED' } });
-    await expect(prisma.session.create({ data: { presentationId: b, code: '111111' } })).resolves.toBeTruthy();
+    const c = await presentationWithSlides(token);
+    const codes = jest.spyOn(tokens, 'generateSessionCode');
+
+    codes.mockReturnValueOnce('111111');
+    const first = await request(app).post('/api/v1/sessions').set(auth(token)).send({ presentationId: a });
+    expect(first.body.code).toBe('111111');
+
+    codes.mockReturnValueOnce('111111').mockReturnValueOnce('222222');
+    const second = await request(app).post('/api/v1/sessions').set(auth(token)).send({ presentationId: b });
+    expect(second.body.code).toBe('222222');
+
+    await endSession(first.body.sessionId);
+    codes.mockReturnValueOnce('111111');
+    const third = await request(app).post('/api/v1/sessions').set(auth(token)).send({ presentationId: c });
+    expect(third.body.code).toBe('111111');
   });
 
-  it('rejects codes that are not 6 digits', async () => {
+  it('gives up with 503 after 10 clashes', async () => {
     const { token } = await registerLecturer(app);
     const a = await presentationWithSlides(token);
-    await expect(prisma.session.create({ data: { presentationId: a, code: '12ab56' } })).rejects.toThrow();
+    const b = await presentationWithSlides(token);
+    jest.spyOn(tokens, 'generateSessionCode').mockReturnValue('333333');
+    await request(app).post('/api/v1/sessions').set(auth(token)).send({ presentationId: a }).expect(201);
+    const res = await request(app).post('/api/v1/sessions').set(auth(token)).send({ presentationId: b });
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('CODE_UNAVAILABLE');
+  });
+
+  it('unlocks the presentation for editing once the session ended', async () => {
+    const { token } = await registerLecturer(app);
+    const a = await presentationWithSlides(token);
+    const s = await request(app).post('/api/v1/sessions').set(auth(token)).send({ presentationId: a });
+    await request(app).post(`/api/v1/presentations/${a}/slides`).set(auth(token)).send(pollSlide).expect(409);
+    await endSession(s.body.sessionId);
+    await request(app).post(`/api/v1/presentations/${a}/slides`).set(auth(token)).send(pollSlide).expect(201);
   });
 });
 
@@ -86,9 +114,11 @@ describe('POST /join', () => {
     expect(res.body).toMatchObject({ sessionId, participantToken: expect.any(String), rejoined: false });
     expect(res.body.participantToken.length).toBeGreaterThanOrEqual(40);
 
-    const participant = await prisma.participant.findFirstOrThrow({ where: { sessionId } });
-    expect(participant.anonToken).toBe(hashToken(res.body.participantToken));
-    expect(participant.anonToken).not.toBe(res.body.participantToken);
+    const participants = await col.participants().where('sessionId', '==', sessionId).get();
+    expect(participants.size).toBe(1);
+    const [doc] = participants.docs;
+    expect(doc!.id).toBe(hashToken(res.body.participantToken));
+    expect(JSON.stringify(doc!.data())).not.toContain(res.body.participantToken);
   });
 
   it('rejoins with the same token instead of creating a new participant', async () => {
@@ -97,7 +127,7 @@ describe('POST /join', () => {
     const again = await request(app).post('/api/v1/join').send({ code, participantToken: first.body.participantToken });
     expect(again.status).toBe(200);
     expect(again.body).toMatchObject({ rejoined: true, participantToken: first.body.participantToken });
-    expect(await prisma.participant.count({ where: { sessionId } })).toBe(1);
+    expect((await col.participants().where('sessionId', '==', sessionId).count().get()).data().count).toBe(1);
   });
 
   it('404 for an unknown code and for an ended session', async () => {
@@ -106,7 +136,7 @@ describe('POST /join', () => {
     expect(unknown.status).toBe(404);
     expect(unknown.body.error.code).toBe('SESSION_NOT_FOUND');
 
-    await prisma.session.update({ where: { id: sessionId }, data: { status: 'ENDED', endedAt: new Date() } });
+    await endSession(sessionId);
     const ended = await request(app).post('/api/v1/join').send({ code });
     expect(ended.status).toBe(404);
   });

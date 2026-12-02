@@ -1,13 +1,12 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { prisma } from '../src/lib/prisma';
+import { col } from '../src/lib/firebase';
 import { auth, mockCloudinary, pollSlide, quizSlide, registerLecturer, resetDb, slideImage } from './helpers';
 
 const app = createApp();
 
 beforeEach(resetDb);
 afterEach(() => jest.restoreAllMocks());
-afterAll(() => prisma.$disconnect());
 
 interface SlideDto {
   id: string;
@@ -100,7 +99,7 @@ describe('PATCH /slides/:id', () => {
       [expect.any(String), 'Not sure'],
     ]);
     // "Depends on the language" was removed
-    expect(await prisma.option.count({ where: { slideId: slide.id } })).toBe(3);
+    expect((await col.slides().doc(slide.id).get()).data()?.options).toHaveLength(3);
   });
 
   it('changes a poll into a quiz when a correct option is provided', async () => {
@@ -212,7 +211,7 @@ describe('DELETE /slides/:id and reorder', () => {
   it('blocks slide edits while a session is live', async () => {
     const { token, presentationId } = await setup();
     const slide = await addSlide(token, presentationId, pollSlide);
-    await prisma.session.create({ data: { presentationId, code: '654321', status: 'WAITING' } });
+    await request(app).post('/api/v1/sessions').set(auth(token)).send({ presentationId }).expect(201);
     const patch = await request(app).patch(`/api/v1/slides/${slide.id}`).set(auth(token)).send({ question: 'x' });
     const del = await request(app).delete(`/api/v1/slides/${slide.id}`).set(auth(token));
     expect(patch.status).toBe(409);
