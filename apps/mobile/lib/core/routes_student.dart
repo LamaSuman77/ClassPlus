@@ -5,14 +5,15 @@ import '../features/student/ended_screen.dart';
 import '../features/student/join_screen.dart';
 import '../features/student/scan_screen.dart';
 import '../features/student/student_session_screen.dart';
+import 'page_transitions.dart';
 
 /// Student area (no account).
 final studentRoutes = <RouteBase>[
   GoRoute(
     path: '/join',
-    builder: (_, s) => JoinScreen(key: ValueKey(s.uri.toString()), initialCode: s.uri.queryParameters['code']),
+    pageBuilder: (_, s) => appPage(s, JoinScreen(key: ValueKey(s.uri.toString()), initialCode: s.uri.queryParameters['code'])),
   ),
-  GoRoute(path: '/join/scan', builder: (_, _) => const ScanScreen()),
-  GoRoute(path: '/student/session', builder: (_, _) => const StudentSessionScreen()),
-  GoRoute(path: '/student/ended', builder: (_, _) => const SessionEndedScreen()),
+  GoRoute(path: '/join/scan', pageBuilder: (_, s) => appPage(s, const ScanScreen())),
+  GoRoute(path: '/student/session', pageBuilder: (_, s) => appPage(s, const StudentSessionScreen())),
+  GoRoute(path: '/student/ended', pageBuilder: (_, s) => appPage(s, const SessionEndedScreen())),
 ];

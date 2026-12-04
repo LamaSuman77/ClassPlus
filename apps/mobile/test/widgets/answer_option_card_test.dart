@@ -18,16 +18,16 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('is at least 64pt tall, even with long labels', (tester) async {
+  testWidgets('is at least answerOptionHeight tall, even with long labels', (tester) async {
     await tester.pumpWidget(_wrap(AnswerOptionCard(label: 'Yes', selected: false, onTap: () {})));
-    expect(tester.getSize(find.byType(AnswerOptionCard)).height, greaterThanOrEqualTo(64));
+    expect(tester.getSize(find.byType(AnswerOptionCard)).height, greaterThanOrEqualTo(AppSizes.answerOptionHeight));
 
     await tester.pumpWidget(_wrap(AnswerOptionCard(
       label: 'A very long answer option that needs to wrap over more than one line on a phone screen',
       selected: false,
       onTap: () {},
     )));
-    expect(tester.getSize(find.byType(AnswerOptionCard)).height, greaterThan(64));
+    expect(tester.getSize(find.byType(AnswerOptionCard)).height, greaterThan(AppSizes.answerOptionHeight));
   });
 
   testWidgets('selected state uses more than colour: check icon + bold label + thicker border', (tester) async {

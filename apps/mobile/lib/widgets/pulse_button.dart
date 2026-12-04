@@ -52,7 +52,7 @@ class PulseButton extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(following ? Icons.check_rounded : Icons.close_rounded, size: 36, color: fg),
+                        Icon(following ? Icons.check_rounded : Icons.close_rounded, size: 30, color: fg),
                         const SizedBox(height: AppSpace.s8),
                         Text(label, style: AppText.title.copyWith(color: fg)),
                       ],

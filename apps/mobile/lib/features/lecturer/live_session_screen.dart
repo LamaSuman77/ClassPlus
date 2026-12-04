@@ -138,47 +138,7 @@ class _WaitingRoom extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(AppSpace.s16),
             children: [
-              AppCard(
-                padding: const EdgeInsets.all(AppSpace.s24),
-                child: Column(
-                  children: [
-                    const Text('SCAN TO JOIN', style: AppText.overline),
-                    const SizedBox(height: AppSpace.s12),
-                    Semantics(
-                      label: 'QR code to join session ${code.split('').join(' ')}',
-                      image: true,
-                      excludeSemantics: true,
-                      child: QrImageView(
-                        key: const ValueKey('session-qr'),
-                        data: '${AppConfig.deepLinkScheme}://join/$code',
-                        size: 220,
-                        backgroundColor: Colors.white,
-                        eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: AppColors.textPrimary),
-                        dataModuleStyle:
-                            const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: AppColors.textPrimary),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpace.s16),
-                    const Text('OR ENTER CODE', style: AppText.overline),
-                    const SizedBox(height: AppSpace.s4),
-                    Semantics(
-                      label: 'Session code ${code.split('').join(' ')}',
-                      excludeSemantics: true,
-                      child: FittedBox(
-                        child: Text(formatCode(code), key: const ValueKey('session-code'), style: AppText.code),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpace.s12),
-                    Semantics(
-                      liveRegion: true,
-                      child: StatusPill(
-                        key: const ValueKey('joined-count'),
-                        label: '${plural(joined, 'student')} joined',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _JoinCard(code: code, joined: joined),
               const SizedBox(height: AppSpace.s16),
               const Text(
                 'Students open ClassPluse, tap "Join a session" and scan the QR code or type the code.',
@@ -201,6 +161,92 @@ class _WaitingRoom extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// QR code + typed code + joined count. Shown in the waiting room and, during the lecture,
+/// in the "Show join code" sheet so late students can still join.
+class _JoinCard extends StatelessWidget {
+  const _JoinCard({required this.code, required this.joined});
+  final String code;
+  final int joined;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpace.s20),
+      child: Column(
+        children: [
+          const Text('SCAN TO JOIN', style: AppText.overline),
+          const SizedBox(height: AppSpace.s12),
+          Semantics(
+            label: 'QR code to join session ${code.split('').join(' ')}',
+            image: true,
+            excludeSemantics: true,
+            child: QrImageView(
+              key: const ValueKey('session-qr'),
+              data: '${AppConfig.deepLinkScheme}://join/$code',
+              size: 190,
+              backgroundColor: Colors.white,
+              eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: AppColors.textPrimary),
+              dataModuleStyle:
+                  const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: AppColors.textPrimary),
+            ),
+          ),
+          const SizedBox(height: AppSpace.s16),
+          const Text('OR ENTER CODE', style: AppText.overline),
+          const SizedBox(height: AppSpace.s4),
+          Semantics(
+            label: 'Session code ${code.split('').join(' ')}',
+            excludeSemantics: true,
+            child: FittedBox(
+              child: Text(formatCode(code), key: const ValueKey('session-code'), style: AppText.code),
+            ),
+          ),
+          const SizedBox(height: AppSpace.s12),
+          Semantics(
+            liveRegion: true,
+            child: StatusPill(
+              key: const ValueKey('joined-count'),
+              label: '${plural(joined, 'student')} joined',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bottom sheet with the join QR/code, opened from the live dashboard header.
+Future<void> _showJoinCode(BuildContext context, String sessionId) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: AppColors.bgApp,
+    builder: (context) => Consumer(
+      builder: (context, ref, _) {
+        final s = ref.watch(lecturerLiveProvider(sessionId));
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(AppSpace.s16, 0, AppSpace.s16, AppSpace.s16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _JoinCard(code: s.live?.code ?? '', joined: s.participants),
+                const SizedBox(height: AppSpace.s12),
+                SecondaryButton(
+                  key: const ValueKey('close-join-code'),
+                  label: 'Back to lecture',
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +285,18 @@ class _Dashboard extends ConsumerWidget {
           leadingIcon: Icons.close_rounded,
           leadingLabel: 'End session',
           onLeading: () => _end(context, ref),
-          trailing: const LiveBadge(compact: true),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: const ValueKey('show-join-code'),
+                tooltip: 'Show join code',
+                icon: const Icon(Icons.qr_code_2_rounded),
+                onPressed: () => _showJoinCode(context, sessionId),
+              ),
+              const LiveBadge(compact: true),
+            ],
+          ),
         ),
         if (offline) _OfflineBanner(sessionId: sessionId),
         if (state.error != null) _ErrorBanner(sessionId: sessionId, message: state.error!),
@@ -265,14 +322,14 @@ class _Dashboard extends ConsumerWidget {
               const SizedBox(height: AppSpace.s12),
               if (slide != null) ...[
                 AppCard(
-                  padding: const EdgeInsets.all(AppSpace.s20),
+                  padding: const EdgeInsets.all(AppSpace.s16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (slide.imageUrl != null) ...[SlideImage(slide.imageUrl!), const SizedBox(height: AppSpace.s16)],
                       Semantics(
                         header: true,
-                        child: Text(slide.question, style: AppText.titleLarge.copyWith(fontSize: 26)),
+                        child: Text(slide.question, style: AppText.titleLarge.copyWith(fontSize: 22)),
                       ),
                     ],
                   ),

@@ -8,6 +8,7 @@ import '../features/auth/signup_screen.dart';
 import '../features/welcome/welcome_screen.dart';
 import 'routes_lecturer.dart';
 import 'routes_student.dart';
+import 'page_transitions.dart';
 
 /// Matches the path Flutter receives for `classpluse://join/482913` (host "join", path "/482913")
 /// as well as `/join/482913`.
@@ -35,9 +36,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: '/', builder: (_, _) => const WelcomeScreen()),
-      GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
-      GoRoute(path: '/signup', builder: (_, _) => const SignupScreen()),
+      GoRoute(path: '/', pageBuilder: (_, s) => appPage(s, const WelcomeScreen())),
+      GoRoute(path: '/login', pageBuilder: (_, s) => appPage(s, const LoginScreen())),
+      GoRoute(path: '/signup', pageBuilder: (_, s) => appPage(s, const SignupScreen())),
       ...lecturerRoutes,
       ...studentRoutes,
     ],
@@ -59,7 +60,7 @@ class _NotFound extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Page not found', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+              const Text('Page not found', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Text(location, textAlign: TextAlign.center),
               const SizedBox(height: 16),

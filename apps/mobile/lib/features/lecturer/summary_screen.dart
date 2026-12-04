@@ -203,7 +203,7 @@ class QuestionDetailScreen extends ConsumerWidget {
             children: [
               AppCard(
                 padding: const EdgeInsets.all(AppSpace.s20),
-                child: Semantics(header: true, child: Text(q.question, style: AppText.titleLarge.copyWith(fontSize: 24))),
+                child: Semantics(header: true, child: Text(q.question, style: AppText.titleLarge.copyWith(fontSize: 21))),
               ),
               const SizedBox(height: AppSpace.s20),
               for (final (i, o) in q.options.indexed) ...[

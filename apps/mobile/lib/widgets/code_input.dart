@@ -168,7 +168,7 @@ class _DigitBox extends StatelessWidget {
             : AppColors.border;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
-      height: 64,
+      height: 56,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -198,7 +198,7 @@ class NumberKeypad extends StatelessWidget {
           label: d,
           semanticLabel: d,
           onTap: enabled ? () => controller.append(d) : null,
-          child: Text(d, style: AppText.titleLarge.copyWith(fontWeight: FontWeight.w500, fontSize: 24)),
+          child: Text(d, style: AppText.titleLarge.copyWith(fontWeight: FontWeight.w500, fontSize: 22)),
         );
     final del = _Key(
       key: const ValueKey('keypad-delete'),
@@ -223,7 +223,7 @@ class NumberKeypad extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: AppSpace.s8),
               child: Row(children: [for (final d in row) Expanded(child: key(d))]),
             ),
-          Row(children: [const Expanded(child: SizedBox(height: 52)), Expanded(child: key('0')), Expanded(child: del)]),
+          Row(children: [const Expanded(child: SizedBox(height: 48)), Expanded(child: key('0')), Expanded(child: del)]),
         ],
       ),
     );
@@ -257,7 +257,7 @@ class _Key extends StatelessWidget {
                     HapticFeedback.selectionClick();
                     onTap!();
                   },
-            child: SizedBox(height: 52, child: Center(child: child)),
+            child: SizedBox(height: 48, child: Center(child: child)),
           ),
         ),
       ),

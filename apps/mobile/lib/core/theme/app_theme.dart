@@ -12,24 +12,24 @@ abstract final class AppText {
   static const titleLarge = TextStyle(
     fontFamily: _fontFamily,
     fontFamilyFallback: _fallback,
-    fontSize: 28,
-    height: 34 / 28,
+    fontSize: 24,
+    height: 30 / 24,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
   static const title = TextStyle(
     fontFamily: _fontFamily,
     fontFamilyFallback: _fallback,
-    fontSize: 22,
-    height: 28 / 22,
+    fontSize: 20,
+    height: 26 / 20,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
   static const titleSmall = TextStyle(
     fontFamily: _fontFamily,
     fontFamilyFallback: _fallback,
-    fontSize: 18,
-    height: 24 / 18,
+    fontSize: 17,
+    height: 22 / 17,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
   );
@@ -86,7 +86,7 @@ abstract final class AppText {
   static const code = TextStyle(
     fontFamily: _fontFamily,
     fontFamilyFallback: _fallback,
-    fontSize: 48,
+    fontSize: 40,
     height: 1.1,
     fontWeight: FontWeight.w800,
     letterSpacing: 4,

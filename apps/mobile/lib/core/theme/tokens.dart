@@ -50,7 +50,7 @@ abstract final class AppRadius {
 abstract final class AppSizes {
   /// Minimum touch target (44 pt, WCAG / Apple HIG).
   static const minTouch = 44.0;
-  static const buttonHeight = 52.0;
-  static const answerOptionHeight = 64.0;
-  static const fieldHeight = 52.0;
+  static const buttonHeight = 48.0;
+  static const answerOptionHeight = 56.0;
+  static const fieldHeight = 48.0;
 }

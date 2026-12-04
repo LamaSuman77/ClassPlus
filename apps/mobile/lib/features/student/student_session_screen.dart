@@ -130,20 +130,20 @@ class _WaitingRoom extends StatelessWidget {
           children: [
             ExcludeSemantics(
               child: Container(
-                width: 160,
-                height: 160,
+                width: 136,
+                height: 136,
                 decoration: const BoxDecoration(color: Color(0xFFF1EFFE), shape: BoxShape.circle),
                 alignment: Alignment.center,
                 child: Container(
-                  width: 112,
-                  height: 112,
+                  width: 96,
+                  height: 96,
                   decoration: const BoxDecoration(color: AppColors.brandTint, shape: BoxShape.circle),
                   alignment: Alignment.center,
                   child: Container(
-                    width: 64,
-                    height: 64,
+                    width: 56,
+                    height: 56,
                     decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
-                    child: const Icon(Icons.sensors_rounded, color: Colors.white, size: 32),
+                    child: const Icon(Icons.sensors_rounded, color: Colors.white, size: 28),
                   ),
                 ),
               ),
@@ -196,7 +196,7 @@ class _QuestionView extends StatelessWidget {
                     if (slide.imageUrl != null) ...[SlideImage(slide.imageUrl!), const SizedBox(height: AppSpace.s16)],
                     Semantics(
                       header: true,
-                      child: Text(slide.question, key: const ValueKey('student-question'), style: AppText.title.copyWith(fontSize: 24)),
+                      child: Text(slide.question, key: const ValueKey('student-question'), style: AppText.title.copyWith(fontSize: 21)),
                     ),
                   ],
                 ),
