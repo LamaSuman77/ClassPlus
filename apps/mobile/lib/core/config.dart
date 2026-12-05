@@ -10,7 +10,7 @@ abstract final class AppConfig {
           : _fromEnv;
     }
 
-    return 'https://classplus-server.onrender.com';
+    return 'https://classplus-475c.onrender.com';
   }
 
   static String get apiBase => '$serverUrl/api/v1';

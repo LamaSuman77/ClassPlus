@@ -38,9 +38,9 @@ class ApiClient {
       : _dio = dio ??
             Dio(BaseOptions(
               baseUrl: baseUrl ?? AppConfig.apiBase,
-              connectTimeout: const Duration(seconds: 8),
-              receiveTimeout: const Duration(seconds: 12),
-              sendTimeout: const Duration(seconds: 12),
+              connectTimeout: const Duration(seconds: 60),
+              receiveTimeout: const Duration(seconds: 60),
+              sendTimeout: const Duration(seconds: 60),
               contentType: Headers.jsonContentType,
               responseType: ResponseType.json,
             )) {
