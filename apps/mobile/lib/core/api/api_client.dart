@@ -67,7 +67,8 @@ class ApiClient {
 
   final Dio _dio;
 
-  Future<T> get<T>(String path) => _send(() => _dio.get<T>(path));
+  Future<T> get<T>(String path, {Map<String, String>? headers}) =>
+      _send(() => _dio.get<T>(path, options: headers == null ? null : Options(headers: headers)));
   Future<T> post<T>(String path, [Object? body]) => _send(() => _dio.post<T>(path, data: body));
   Future<T> patch<T>(String path, [Object? body]) => _send(() => _dio.patch<T>(path, data: body));
   Future<void> delete(String path) => _send(() => _dio.delete<dynamic>(path));

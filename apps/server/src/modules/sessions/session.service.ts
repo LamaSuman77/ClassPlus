@@ -288,3 +288,59 @@ export async function lecturerInsights(lecturerId: string, recentLimit = 10) {
     recent: rows.slice(0, recentLimit),
   };
 }
+
+/** Per-student answer review once a session has ended (or for historical sessions). */
+export async function buildStudentSessionReview(session: LoadedSession, participantId: string) {
+  const responsesSnap = await responsesOf(session.id).where('participantId', '==', participantId).get();
+  const chosenBySlide = new Map<string, string>();
+  for (const d of responsesSnap.docs) {
+    const data = d.data();
+    chosenBySlide.set(data.slideId, data.optionId);
+  }
+
+  let correct = 0;
+  let totalQuiz = 0;
+  let answered = 0;
+
+  const questions = [...session.slides]
+    .sort((a, b) => a.order - b.order)
+    .map((slide) => {
+      const selectedOptionId = chosenBySlide.get(slide.id) ?? null;
+      if (selectedOptionId !== null) answered++;
+      const correctOptionId = slide.type === 'QUIZ' ? (slide.options.find((o) => o.isCorrect)?.id ?? null) : null;
+      if (slide.type === 'QUIZ') totalQuiz++;
+      const isCorrect =
+        slide.type === 'QUIZ' && selectedOptionId !== null && correctOptionId !== null
+          ? selectedOptionId === correctOptionId
+          : null;
+      if (isCorrect === true) correct++;
+
+      return {
+        slideId: slide.id,
+        order: slide.order,
+        type: slide.type,
+        question: slide.question,
+        imageUrl: slide.imageUrl ?? null,
+        options: slide.options.map((o) => ({ id: o.id, label: o.label, isCorrect: o.isCorrect })),
+        selectedOptionId,
+        correctOptionId,
+        isCorrect,
+      };
+    });
+
+  return {
+    sessionId: session.id,
+    presentationTitle: session.presentationTitle,
+    code: session.code,
+    status: session.status,
+    startedAt: iso(session.startedAt),
+    endedAt: iso(session.endedAt),
+    score: {
+      correct,
+      totalQuiz,
+      answered,
+      totalSlides: questions.length,
+    },
+    questions,
+  };
+}

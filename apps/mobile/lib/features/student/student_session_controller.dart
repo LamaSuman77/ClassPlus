@@ -103,6 +103,8 @@ class StudentSessionController extends Notifier<StudentState> {
   final Map<String, String> _answers = {};
 
   LocalStore get _store => ref.read(localStoreProvider);
+  String? get sessionId => _store.studentSession?.sessionId;
+  String? get participantToken => _store.studentSession?.participantToken;
 
   @override
   StudentState build() {
@@ -182,6 +184,7 @@ class StudentSessionController extends Notifier<StudentState> {
 
   void _markEnded() {
     if (state.ended) return;
+    _store.saveLastEndedSession(_session);
     state = state.copyWith(ended: true);
     _store.clearStudentSession();
   }

@@ -24,6 +24,36 @@ export interface TeacherDoc {
   createdAt: Timestamp;
 }
 
+/** students/{uid}: optional student account for saving class/test history & favorite questions. */
+export interface StudentDoc {
+  name: string;
+  email: string;
+  role: 'student';
+  createdAt: Timestamp;
+}
+
+/** students/{uid}/sessions/{sessionId}: links a student account to a session they joined. */
+export interface StudentSessionDoc {
+  sessionId: string;
+  presentationTitle: string;
+  code: string;
+  participantId: string;
+  joinedAt: Timestamp;
+}
+
+/** students/{uid}/favorites/{slideId}: a question bookmarked by the student. */
+export interface FavoriteQuestionDoc {
+  slideId: string;
+  sessionId: string;
+  presentationTitle: string;
+  question: string;
+  type: SlideType;
+  imageUrl: string | null;
+  options: OptionDoc[];
+  selectedOptionId: string | null;
+  savedAt: Timestamp;
+}
+
 /** presentations/{id} */
 export interface PresentationDoc {
   lecturerId: string;
@@ -89,10 +119,11 @@ export interface SessionCodeDoc {
   sessionId: string;
 }
 
-/** participants/{sha256(token)}: anonymous student, no personal data. */
+/** participants/{sha256(token)}: anonymous student, optionally linked to a student account. */
 export interface ParticipantDoc {
   sessionId: string;
   participantId: string;
+  studentId?: string | null;
   joinedAt: Timestamp;
 }
 

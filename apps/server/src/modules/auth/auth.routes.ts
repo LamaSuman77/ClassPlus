@@ -3,7 +3,7 @@ import { destroyImage, verifyUploadedImage } from '../../lib/cloudinary';
 import { AppError } from '../../lib/errors';
 import { auth, col, db, iso, now } from '../../lib/firebase';
 import { logger } from '../../lib/logger';
-import type { AdminDoc, TeacherDoc } from '../../lib/models';
+import type { AdminDoc, StudentDoc, TeacherDoc } from '../../lib/models';
 import { parse } from '../../lib/validate';
 import { lecturerIdOf, requireFirebaseUser, requireLecturer, resolveAdmin } from '../../middleware/auth';
 import { authLimiter } from '../../middleware/rateLimit';
@@ -11,6 +11,10 @@ import { RegisterBody, UpdateMeBody } from './auth.schemas';
 
 export function publicLecturer(id: string, t: TeacherDoc) {
   return { id, name: t.name, email: t.email, avatarUrl: t.avatarUrl ?? null, createdAt: iso(t.createdAt) };
+}
+
+export function publicStudent(id: string, s: StudentDoc) {
+  return { id, name: s.name, email: s.email, createdAt: iso(s.createdAt) };
 }
 
 export function publicAdmin(id: string, a: AdminDoc) {
@@ -27,18 +31,58 @@ export function publicAdmin(id: string, a: AdminDoc) {
 
 export const authRouter = Router();
 
-/** Returns the signed-in account's role (main_admin / admin / teacher / null) and profile. */
+/** Returns the signed-in account's role (main_admin / admin / teacher / student / null) and profile. */
 authRouter.get('/session', requireFirebaseUser, async (req, res) => {
   const user = req.firebaseUser!;
-  const [admin, teacherSnap] = await Promise.all([resolveAdmin(user), col.teachers().doc(user.uid).get()]);
+  const [admin, teacherSnap, studentSnap] = await Promise.all([
+    resolveAdmin(user),
+    col.teachers().doc(user.uid).get(),
+    col.students().doc(user.uid).get(),
+  ]);
   const teacher = teacherSnap.exists ? publicLecturer(user.uid, teacherSnap.data()!) : null;
+  const student = studentSnap.exists ? publicStudent(user.uid, studentSnap.data()!) : null;
   if (admin) {
-    return res.json({ role: admin.role, admin: publicAdmin(user.uid, admin), lecturer: teacher });
+    return res.json({ role: admin.role, admin: publicAdmin(user.uid, admin), lecturer: teacher, student });
   }
   if (teacher) {
-    return res.json({ role: 'teacher', admin: null, lecturer: teacher });
+    return res.json({ role: 'teacher', admin: null, lecturer: teacher, student });
   }
-  res.json({ role: null, admin: null, lecturer: null });
+  if (student) {
+    return res.json({ role: 'student', admin: null, lecturer: null, student });
+  }
+  res.json({ role: null, admin: null, lecturer: null, student: null });
+});
+
+/** Creates the student profile (students/{uid}) for saving class/test history & favorite questions. */
+authRouter.post('/student/register', authLimiter, requireFirebaseUser, async (req, res) => {
+  const { name } = parse(RegisterBody, req.body);
+  const user = req.firebaseUser!;
+  if (!user.email) throw AppError.badRequest('This account has no email address');
+
+  const ref = col.students().doc(user.uid);
+  const { student, created } = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists) return { student: snap.data()!, created: false };
+    const student: StudentDoc = {
+      name,
+      email: user.email!.toLowerCase(),
+      role: 'student',
+      createdAt: now(),
+    };
+    tx.create(ref, student);
+    return { student, created: true };
+  });
+  if (created) {
+    try {
+      const existing = await auth.getUser(user.uid);
+      if (!existing.customClaims?.role) {
+        await auth.setCustomUserClaims(user.uid, { role: 'student' });
+      }
+    } catch (err) {
+      logger.warn({ err }, 'setting the student claim failed');
+    }
+  }
+  res.status(created ? 201 : 200).json({ student: publicStudent(user.uid, student) });
 });
 
 /**

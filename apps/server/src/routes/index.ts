@@ -6,6 +6,7 @@ import { presentationsRouter } from '../modules/presentations/presentation.route
 import { slidesRouter } from '../modules/slides/slide.routes';
 import { sessionsRouter } from '../modules/sessions/session.routes';
 import { joinRouter } from '../modules/sessions/join.routes';
+import { studentRouter } from '../modules/student/student.routes';
 import { uploadsRouter } from '../modules/uploads/upload.routes';
 
 /** All REST routes under /api/v1. */
@@ -18,6 +19,7 @@ export function apiRouter() {
   api.use('/slides', slidesRouter);
   api.use('/sessions', sessionsRouter);
   api.use('/join', joinRouter);
+  api.use('/student', studentRouter);
   api.use('/uploads', uploadsRouter);
   return api;
 }

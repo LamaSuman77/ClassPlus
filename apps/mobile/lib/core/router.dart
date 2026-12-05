@@ -34,14 +34,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       final loggedIn = auth.isLoggedIn;
       if (path.startsWith('/admin')) {
         if (!loggedIn) return '/login';
-        if (!auth.isAdmin) return '/lecturer';
+        if (!auth.isAdmin) return auth.isStudent ? '/student/home' : '/lecturer';
       }
       if (path.startsWith('/lecturer')) {
         if (!loggedIn) return '/login';
-        if (!auth.isTeacher && auth.isAdmin) return '/admin';
+        if (!auth.isTeacher) return auth.isAdmin ? '/admin' : '/student/home';
       }
-      if ((path == '/login' || path == '/signup') && loggedIn) {
-        return auth.isAdmin ? '/admin' : '/lecturer';
+      if (path == '/student/home' || path.startsWith('/student/history')) {
+        if (!loggedIn) return '/student/login';
+        if (!auth.isStudent) return auth.isAdmin ? '/admin' : '/lecturer';
+      }
+      if ((path == '/login' || path == '/signup' || path == '/student/login' || path == '/student/signup') && loggedIn) {
+        return auth.isAdmin ? '/admin' : (auth.isTeacher ? '/lecturer' : '/student/home');
       }
       return null;
     },

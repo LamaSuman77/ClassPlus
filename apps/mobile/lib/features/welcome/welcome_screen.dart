@@ -8,14 +8,16 @@ import '../../core/theme/tokens.dart';
 import '../../widgets/common.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/secondary_button.dart';
+import '../auth/auth_controller.dart';
 
-/// First screen: students join a session (no account); teachers go to login.
+/// First screen: students join a session (no account or with student account); teachers go to login.
 class WelcomeScreen extends ConsumerWidget {
   const WelcomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final returning = ref.watch(localStoreProvider).hasJoinedBefore;
+    final isStudent = ref.watch(authControllerProvider).isStudent;
     return Scaffold(
       body: Column(
         children: [
@@ -76,6 +78,38 @@ class WelcomeScreen extends ConsumerWidget {
                     onPressed: () => context.push('/join'),
                   ),
                   const SizedBox(height: AppSpace.s12),
+                  if (isStudent) ...[
+                    SecondaryButton(
+                      key: const ValueKey('welcome-student-home'),
+                      label: 'My Classes & Favorites',
+                      icon: Icons.history_rounded,
+                      onPressed: () => context.push('/student/home'),
+                    ),
+                    const SizedBox(height: AppSpace.s12),
+                  ] else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SecondaryButton(
+                            key: const ValueKey('welcome-student-login'),
+                            label: 'Student Login',
+                            icon: Icons.login_rounded,
+                            onPressed: () => context.push('/student/login'),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.s12),
+                        Expanded(
+                          child: SecondaryButton(
+                            key: const ValueKey('welcome-student-signup'),
+                            label: 'Student Register',
+                            icon: Icons.person_add_alt_1_outlined,
+                            onPressed: () => context.push('/student/signup'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.s12),
+                  ],
                   SecondaryButton(
                     key: const ValueKey('welcome-teacher'),
                     label: "I'm a teacher",

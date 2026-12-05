@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_client.dart';
 import '../../core/models.dart';
 import '../../core/realtime/session_socket.dart';
 import '../../core/theme/app_theme.dart';
@@ -15,6 +16,9 @@ import '../../widgets/primary_button.dart';
 import '../../widgets/pulse_button.dart';
 import '../../widgets/result_bar.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../auth/auth_controller.dart';
+import '../lecturer/dialogs.dart';
+import 'student_repository.dart';
 import 'student_session_controller.dart';
 
 /// The student's live session: waiting room → question, plus the confusion pulse (always
@@ -168,14 +172,46 @@ class _WaitingRoom extends StatelessWidget {
   }
 }
 
-class _QuestionView extends StatelessWidget {
+class _QuestionView extends ConsumerWidget {
   const _QuestionView({required this.state, required this.controller});
   final StudentState state;
   final StudentSessionController controller;
 
+  Future<void> _toggleFavorite(BuildContext context, WidgetRef ref, Slide slide, bool isFav) async {
+    if (!ref.read(authControllerProvider).isStudent) {
+      showInfo(context, 'Log in or register as a student to save favorite questions.');
+      return;
+    }
+    final sessionId = controller.sessionId;
+    if (sessionId == null) return;
+    try {
+      final repo = ref.read(studentRepositoryProvider);
+      if (isFav) {
+        await repo.removeFavorite(slide.id);
+        if (context.mounted) showInfo(context, 'Removed from favorites');
+      } else {
+        await repo.addFavorite(
+          sessionId: sessionId,
+          slideId: slide.id,
+          participantToken: controller.participantToken,
+        );
+        if (context.mounted) showInfo(context, 'Saved to favorites');
+      }
+      ref.invalidate(studentFavoritesProvider);
+    } on ApiException catch (e) {
+      if (context.mounted) showError(context, e.message);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final slide = state.slide!;
+    final isStudent = ref.watch(authControllerProvider).isStudent;
+    final isFav = isStudent &&
+        ref.watch(studentFavoritesProvider).maybeWhen(
+              data: (list) => list.any((f) => f.slideId == slide.id),
+              orElse: () => false,
+            );
     final revealed = state.revealed;
     final correctId = state.correctOptionId;
     final closed = state.answerStatus == AnswerStatus.closed || revealed;
@@ -196,9 +232,25 @@ class _QuestionView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (slide.imageUrl != null) ...[SlideImage(slide.imageUrl!), const SizedBox(height: AppSpace.s16)],
-                    Semantics(
-                      header: true,
-                      child: Text(slide.question, key: const ValueKey('student-question'), style: AppText.title.copyWith(fontSize: 21)),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(slide.question, key: const ValueKey('student-question'), style: AppText.title.copyWith(fontSize: 21)),
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey('student-live-favorite'),
+                          tooltip: isFav ? 'Remove from favorites' : 'Save question to favorites',
+                          onPressed: () => _toggleFavorite(context, ref, slide, isFav),
+                          icon: Icon(
+                            isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                            color: isFav ? AppColors.danger : AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

@@ -4,7 +4,7 @@ import { env } from '../config/env';
 import { AppError } from '../lib/errors';
 import { auth, col, now } from '../lib/firebase';
 import { logger } from '../lib/logger';
-import type { AdminDoc, TeacherDoc } from '../lib/models';
+import type { AdminDoc, StudentDoc, TeacherDoc } from '../lib/models';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -13,6 +13,8 @@ declare global {
       firebaseUser?: DecodedIdToken;
       lecturerId?: string;
       teacher?: TeacherDoc;
+      studentId?: string;
+      student?: StudentDoc;
       adminId?: string;
       admin?: AdminDoc;
     }
@@ -106,9 +108,27 @@ export const requireMainAdmin: RequestHandler = async (req, res, next) => {
   });
 };
 
+/** A signed-in Firebase user who has a student profile. */
+export const requireStudent: RequestHandler = async (req, _res, next) => {
+  const token = bearerToken(req.headers.authorization);
+  const user = token ? await verifyFirebaseToken(token) : null;
+  if (!user) throw AppError.unauthorized();
+  const student = await col.students().doc(user.uid).get();
+  if (!student.exists) throw new AppError(403, 'STUDENT_PROFILE_REQUIRED', 'Finish creating your student profile first');
+  req.firebaseUser = user;
+  req.studentId = user.uid;
+  req.student = student.data();
+  next();
+};
+
 export function lecturerIdOf(req: Request): string {
   if (!req.lecturerId) throw AppError.unauthorized();
   return req.lecturerId;
+}
+
+export function studentIdOf(req: Request): string {
+  if (!req.studentId) throw AppError.unauthorized();
+  return req.studentId;
 }
 
 export function adminIdOf(req: Request): string {

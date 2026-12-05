@@ -10,6 +10,7 @@ import '../../widgets/common.dart';
 import '../../widgets/inline_banner.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/secondary_button.dart';
+import '../auth/auth_controller.dart';
 import 'student_repository.dart';
 
 /// Six digit boxes + on-screen keypad, or scan a QR code. No account.
@@ -71,6 +72,7 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
   Widget build(BuildContext context) {
     final error = _error;
     final invalid = error != null && (error.code == 'SESSION_NOT_FOUND' || error.code == 'VALIDATION_ERROR');
+    final student = ref.watch(authControllerProvider).student;
 
     return Scaffold(
       body: SafeArea(
@@ -88,6 +90,17 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                         icon: const Icon(Icons.chevron_left_rounded),
                       ),
                       const Spacer(),
+                      if (student != null)
+                        TextButton.icon(
+                          onPressed: () => context.push('/student/home'),
+                          icon: const Icon(Icons.history_rounded, size: 18),
+                          label: Text('${student.firstName} · History'),
+                        )
+                      else
+                        TextButton(
+                          onPressed: () => context.push('/student/login'),
+                          child: const Text('Student login'),
+                        ),
                     ],
                   ),
                   if (error == null) ...[const AppLogo(size: 44), const SizedBox(height: AppSpace.s16)],

@@ -12,6 +12,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { env } from '../config/env';
 import type {
   AdminDoc,
+  FavoriteQuestionDoc,
   ParticipantDoc,
   PresentationDoc,
   PulseDoc,
@@ -19,6 +20,8 @@ import type {
   SessionCodeDoc,
   SessionDoc,
   SlideDoc,
+  StudentDoc,
+  StudentSessionDoc,
   TeacherDoc,
 } from './models';
 
@@ -55,6 +58,7 @@ const typed = <T>(name: string) => db.collection(name) as FirebaseFirestore.Coll
 export const col = {
   admins: () => typed<AdminDoc>('admins'),
   teachers: () => typed<TeacherDoc>('teachers'),
+  students: () => typed<StudentDoc>('students'),
   presentations: () => typed<PresentationDoc>('presentations'),
   slides: () => typed<SlideDoc>('slides'),
   sessions: () => typed<SessionDoc>('sessions'),
@@ -71,6 +75,14 @@ export const responsesOf = (sessionId: string) =>
 /** sessions/{id}/pulse/{round}_{participantId}: each student's pulse for one slide (see PulseDoc). */
 export const pulseOf = (sessionId: string) =>
   col.sessions().doc(sessionId).collection('pulse') as FirebaseFirestore.CollectionReference<PulseDoc>;
+
+/** students/{uid}/sessions/{sessionId}: sessions a logged-in student joined. */
+export const studentSessionsOf = (studentId: string) =>
+  col.students().doc(studentId).collection('sessions') as FirebaseFirestore.CollectionReference<StudentSessionDoc>;
+
+/** students/{uid}/favorites/{slideId}: favorite class questions saved by a student. */
+export const studentFavoritesOf = (studentId: string) =>
+  col.students().doc(studentId).collection('favorites') as FirebaseFirestore.CollectionReference<FavoriteQuestionDoc>;
 
 /** A new random document id (Firestore's auto-id format). */
 export const newId = () => db.collection('_').doc().id;
