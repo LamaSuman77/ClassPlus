@@ -23,3 +23,8 @@ async function shutdown(signal: string) {
 }
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
+
+// Last-resort safety net: log a stray rejected promise instead of letting Node exit mid-lecture.
+process.on('unhandledRejection', (err) => {
+  logger.error({ err }, 'unhandled promise rejection');
+});

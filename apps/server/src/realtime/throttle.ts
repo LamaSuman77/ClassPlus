@@ -1,3 +1,5 @@
+import { logger } from '../lib/logger';
+
 /**
  * Per-key throttle: runs immediately, then at most once per `intervalMs`, always ending with
  * a trailing run so the last change is never lost.
@@ -13,7 +15,11 @@ export class KeyedThrottle {
       this.pending.set(key, fn);
       return;
     }
-    void Promise.resolve().then(fn);
+    // A failed broadcast (e.g. a Firestore timeout or quota error) must never crash the server:
+    // without this catch it became an unhandled rejection, which stops Node for everyone.
+    void Promise.resolve()
+      .then(fn)
+      .catch((err: unknown) => logger.error({ err, key }, 'broadcast failed'));
     this.arm(key);
   }
 
