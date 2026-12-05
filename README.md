@@ -251,3 +251,5 @@ receives `{ ok: true, ... }` or `{ ok: false, error: { code, message } }`.
   (see above). On a phone, `http://<LAN-IP>:4000/health` should open in its browser.
 
   You can immediately log in as Main Admin (admin@classpluse.app / Admin123!), Teacher (demo@classpluse.app / Password123!
+
+https://github.com/LamaSuman77/ClassPlus/releases/download/v1.0.0/app-release.apk
