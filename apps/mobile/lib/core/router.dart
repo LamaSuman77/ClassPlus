@@ -6,6 +6,7 @@ import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/signup_screen.dart';
 import '../features/welcome/welcome_screen.dart';
+import 'routes_admin.dart';
 import 'routes_lecturer.dart';
 import 'routes_student.dart';
 import 'page_transitions.dart';
@@ -29,16 +30,26 @@ final routerProvider = Provider<GoRouter>((ref) {
       final m = _deepLinkCode.firstMatch(path);
       if (m != null) return '/join?code=${m.group(1)}';
 
-      final loggedIn = ref.read(authControllerProvider).isLoggedIn;
-      final isLecturerArea = path.startsWith('/lecturer');
-      if (isLecturerArea && !loggedIn) return '/login';
-      if ((path == '/login' || path == '/signup') && loggedIn) return '/lecturer';
+      final auth = ref.read(authControllerProvider);
+      final loggedIn = auth.isLoggedIn;
+      if (path.startsWith('/admin')) {
+        if (!loggedIn) return '/login';
+        if (!auth.isAdmin) return '/lecturer';
+      }
+      if (path.startsWith('/lecturer')) {
+        if (!loggedIn) return '/login';
+        if (!auth.isTeacher && auth.isAdmin) return '/admin';
+      }
+      if ((path == '/login' || path == '/signup') && loggedIn) {
+        return auth.isAdmin ? '/admin' : '/lecturer';
+      }
       return null;
     },
     routes: [
       GoRoute(path: '/', pageBuilder: (_, s) => appPage(s, const WelcomeScreen())),
       GoRoute(path: '/login', pageBuilder: (_, s) => appPage(s, const LoginScreen())),
       GoRoute(path: '/signup', pageBuilder: (_, s) => appPage(s, const SignupScreen())),
+      ...adminRoutes,
       ...lecturerRoutes,
       ...studentRoutes,
     ],

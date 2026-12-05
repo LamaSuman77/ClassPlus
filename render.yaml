@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: classplus-server
+    runtime: node
+    rootDir: apps/server
+    plan: free
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        value: classplus-0707
+      - key: FIREBASE_SERVICE_ACCOUNT
+        value: /etc/secrets/serviceAccountKey.json
+      - key: MAIN_ADMIN_EMAIL
+        value: admin@classpluse.app
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: CLOUDINARY_CLOUD_NAME
+        value: kwtuhn6k
+      - key: CLOUDINARY_API_KEY
+        value: "639641576939327"
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: CLOUDINARY_FOLDER
+        value: classpluse
+

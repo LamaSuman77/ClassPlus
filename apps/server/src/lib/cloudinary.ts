@@ -6,6 +6,9 @@
 // the allowed image formats and a resize-on-upload transformation; when a URL is saved we
 // check it points into that lecturer's folder and ask Cloudinary for the real size/format.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { env } from '../config/env';
 import { AppError } from './errors';
 import { logger } from './logger';
@@ -17,6 +20,7 @@ export const ALLOWED_FORMATS = ['jpg', 'jpeg', 'png', 'webp'] as const;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** Cloudinary rejects signatures older than 1 hour; we tell the client to finish within 10 min. */
 export const SIGNATURE_TTL_SECONDS = 10 * 60;
+export const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
 
 const TRANSFORMATION: Record<UploadKind, string> = {
   avatar: 'c_limit,w_512,h_512',
@@ -27,10 +31,12 @@ export function cloudinaryConfigured(): boolean {
   return Boolean(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET);
 }
 
-function assertConfigured() {
-  if (!cloudinaryConfigured()) {
-    throw new AppError(503, 'UPLOADS_DISABLED', 'Image uploads are not set up on this server');
-  }
+/** Signing key for local disk uploads when Cloudinary credentials aren't configured. */
+function localUploadSecret(): string {
+  return crypto
+    .createHash('sha256')
+    .update(`classpluse-local-uploads:${env.FIREBASE_PROJECT_ID}:${env.FIREBASE_SERVICE_ACCOUNT}`)
+    .digest('hex');
 }
 
 /** Cloudinary's signature: sorted `key=value` pairs joined with `&`, plus the secret, SHA-1. */
@@ -47,24 +53,127 @@ export function uploadFolder(kind: UploadKind, lecturerId: string): string {
   return `${env.CLOUDINARY_FOLDER}/${kind === 'avatar' ? 'avatars' : 'slides'}/${lecturerId}`;
 }
 
-export function createUploadSignature(kind: UploadKind, lecturerId: string) {
-  assertConfigured();
+export function createUploadSignature(kind: UploadKind, lecturerId: string, baseUrl = '') {
   const timestamp = Math.floor(Date.now() / 1000);
-  // Every field the client sends (except file, api_key) must be in the signed set.
+  if (cloudinaryConfigured()) {
+    // Every field the client sends (except file, api_key) must be in the signed set.
+    const params = {
+      allowed_formats: ALLOWED_FORMATS.join(','),
+      folder: uploadFolder(kind, lecturerId),
+      timestamp,
+      transformation: TRANSFORMATION[kind],
+    };
+    return {
+      uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/image/upload`,
+      apiKey: env.CLOUDINARY_API_KEY,
+      signature: signParams(params),
+      params,
+      maxBytes: MAX_IMAGE_BYTES,
+      expiresAt: new Date((timestamp + SIGNATURE_TTL_SECONDS) * 1000).toISOString(),
+    };
+  }
+
+  // Fallback: signed local upload to this server so uploads work without Cloudinary.
   const params = {
     allowed_formats: ALLOWED_FORMATS.join(','),
     folder: uploadFolder(kind, lecturerId),
+    kind,
+    lecturerId,
     timestamp,
-    transformation: TRANSFORMATION[kind],
   };
   return {
-    uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/image/upload`,
-    apiKey: env.CLOUDINARY_API_KEY,
-    signature: signParams(params),
+    uploadUrl: `${baseUrl}/api/v1/uploads/local`,
+    apiKey: 'local',
+    signature: signParams(params, localUploadSecret()),
     params,
     maxBytes: MAX_IMAGE_BYTES,
     expiresAt: new Date((timestamp + SIGNATURE_TTL_SECONDS) * 1000).toISOString(),
   };
+}
+
+export function verifyLocalUploadParams(input: Record<string, unknown>, signature: string): { kind: UploadKind; lecturerId: string } {
+  const kind = input.kind;
+  const lecturerId = input.lecturerId;
+  const timestamp = Number(input.timestamp);
+  if ((kind !== 'avatar' && kind !== 'slide') || typeof lecturerId !== 'string' || !lecturerId || !Number.isFinite(timestamp)) {
+    throw invalidImage('Invalid upload signature parameters');
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (Math.abs(nowSec - timestamp) > SIGNATURE_TTL_SECONDS) {
+    throw invalidImage('Upload signature expired, please try again');
+  }
+  const params = {
+    allowed_formats: ALLOWED_FORMATS.join(','),
+    folder: uploadFolder(kind, lecturerId),
+    kind,
+    lecturerId,
+    timestamp,
+  };
+  const expected = signParams(params, localUploadSecret());
+  if (signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+    throw invalidImage('Invalid upload signature');
+  }
+  return { kind, lecturerId };
+}
+
+function detectImageExt(buf: Buffer): 'jpg' | 'png' | 'webp' | null {
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
+  if (
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  return null;
+}
+
+export async function saveLocalUpload(buffer: Buffer, kind: UploadKind, lecturerId: string): Promise<string> {
+  if (!buffer.length) throw invalidImage('Choose an image file to upload');
+  if (buffer.length > MAX_IMAGE_BYTES) throw invalidImage('Image is too large (max 5 MB)');
+  const ext = detectImageExt(buffer);
+  if (!ext) throw invalidImage('Only JPG, PNG or WebP images are allowed');
+
+  const safeLecturer = lecturerId.replace(/[^A-Za-z0-9_-]/g, '');
+  if (!safeLecturer || safeLecturer !== lecturerId) throw invalidImage('Invalid lecturer id');
+  const bucket = kind === 'avatar' ? 'avatars' : 'slides';
+  const dir = path.join(UPLOADS_ROOT, bucket, safeLecturer);
+  await fsp.mkdir(dir, { recursive: true });
+  const filename = `${crypto.randomUUID()}.${ext}`;
+  await fsp.writeFile(path.join(dir, filename), buffer);
+  return `/uploads/${bucket}/${safeLecturer}/${filename}`;
+}
+
+export function localPathFromUrl(url: string): { kind: UploadKind; lecturerId: string; filePath: string } | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.search || u.hash) return null;
+  const m = /^\/uploads\/(avatars|slides)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp))$/.exec(u.pathname);
+  if (!m || u.pathname.includes('..')) return null;
+  const bucket = m[1]!;
+  const lecturerId = m[2]!;
+  const filename = m[3]!;
+  const filePath = path.resolve(UPLOADS_ROOT, bucket, lecturerId, filename);
+  if (!filePath.startsWith(UPLOADS_ROOT + path.sep)) return null;
+  return { kind: bucket === 'avatars' ? 'avatar' : 'slide', lecturerId, filePath };
+}
+
+/** Validates image URLs at the Zod boundary. */
+export function isValidImageUrl(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol === 'https:') return true;
+  // Allow http:// only for this server's local /uploads/... path when Cloudinary isn't configured.
+  return !cloudinaryConfigured() && u.protocol === 'http:' && u.pathname.startsWith('/uploads/');
 }
 
 /**
@@ -94,10 +203,28 @@ const invalidImage = (message: string) => new AppError(400, 'INVALID_IMAGE', mes
 
 /**
  * Checks that `url` is an image this lecturer uploaded through a signature of this kind:
- * right cloud, right folder, allowed format, under the size limit. Returns the normalised URL.
+ * right cloud/local folder, allowed format, under the size limit. Returns the normalised URL.
  */
 export async function verifyUploadedImage(url: string, kind: UploadKind, lecturerId: string): Promise<string> {
-  assertConfigured();
+  const local = localPathFromUrl(url);
+  if (local && !cloudinaryConfigured()) {
+    if (local.kind !== kind || local.lecturerId !== lecturerId) {
+      throw invalidImage('Image must be uploaded through ClassPluse');
+    }
+    if (!fs.existsSync(local.filePath)) {
+      throw invalidImage('Image not found, please upload it again');
+    }
+    const stat = await fsp.stat(local.filePath);
+    if (stat.size > MAX_IMAGE_BYTES) {
+      void fsp.unlink(local.filePath).catch(() => {});
+      throw invalidImage('Image is too large (max 5 MB)');
+    }
+    return url;
+  }
+
+  if (!cloudinaryConfigured()) {
+    throw invalidImage('Image must be uploaded through ClassPluse');
+  }
   const parsed = publicIdFromUrl(url);
   if (!parsed) throw invalidImage('Image must be uploaded through ClassPluse');
   if (!parsed.publicId.startsWith(`${uploadFolder(kind, lecturerId)}/`)) {
@@ -136,7 +263,13 @@ export async function verifyUploadedImage(url: string, kind: UploadKind, lecture
 
 /** Best-effort delete of an image we own (e.g. a replaced avatar). Never throws. */
 export async function destroyImage(url: string | null | undefined): Promise<void> {
-  if (!url || !cloudinaryConfigured()) return;
+  if (!url) return;
+  const local = localPathFromUrl(url);
+  if (local) {
+    await fsp.unlink(local.filePath).catch(() => {});
+    return;
+  }
+  if (!cloudinaryConfigured()) return;
   const parsed = publicIdFromUrl(url);
   if (!parsed || !parsed.publicId.startsWith(`${env.CLOUDINARY_FOLDER}/`)) return;
   try {

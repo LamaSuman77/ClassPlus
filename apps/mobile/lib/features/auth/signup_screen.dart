@@ -10,6 +10,7 @@ import '../../widgets/inline_banner.dart';
 import '../../widgets/labeled_field.dart';
 import '../../widgets/primary_button.dart';
 import 'auth_controller.dart';
+import 'google_sign_in_button.dart';
 import 'validators.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
@@ -24,8 +25,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _loading = false;
+  bool _googleLoading = false;
   bool _submitted = false;
   ApiException? _error;
+
+  bool get _busy => _loading || _googleLoading;
 
   @override
   void dispose() {
@@ -61,6 +65,21 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     }
   }
 
+  Future<void> _signUpWithGoogle() async {
+    setState(() {
+      _error = null;
+      _googleLoading = true;
+    });
+    try {
+      await ref.read(authControllerProvider.notifier).loginWithGoogle();
+      if (mounted) context.go(ref.read(authControllerProvider).isAdmin ? '/admin' : '/lecturer');
+    } on ApiException catch (e) {
+      if (mounted && e.code != 'AUTH_CANCELED') setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _googleLoading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final error = _error;
@@ -93,10 +112,19 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   title: error.code == 'CONFLICT' ? 'This email is already registered' : "Couldn't create your account",
                   message: error.code == 'CONFLICT' ? 'Log in instead, or use another email.' : error.message,
                   actionLabel: error.code == 'CONFLICT' ? 'Log in' : 'Retry',
-                  onAction: error.code == 'CONFLICT' ? () => context.pushReplacement('/login') : _submit,
+                  onAction: error.code == 'CONFLICT' ? () => context.pushReplacement('/login') : (_busy ? null : _submit),
                 ),
                 const SizedBox(height: AppSpace.s16),
               ],
+              GoogleSignInButton(
+                key: const ValueKey('signup-google'),
+                label: 'Sign up with Google',
+                loading: _googleLoading,
+                onPressed: _busy ? null : _signUpWithGoogle,
+              ),
+              const SizedBox(height: AppSpace.s16),
+              const OrDivider(),
+              const SizedBox(height: AppSpace.s16),
               LabeledField(
                 fieldKey: const ValueKey('signup-name'),
                 label: 'Full name',
@@ -106,7 +134,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 errorText: _fieldError('name', validateName(_name.text)),
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.name],
-                enabled: !_loading,
+                enabled: !_busy,
                 onChanged: revalidate,
               ),
               const SizedBox(height: AppSpace.s16),
@@ -120,7 +148,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.email],
-                enabled: !_loading,
+                enabled: !_busy,
                 onChanged: revalidate,
               ),
               const SizedBox(height: AppSpace.s16),
@@ -130,7 +158,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 newPassword: true,
                 helper: 'At least 8 characters',
                 errorText: _fieldError('password', validateNewPassword(_password.text)),
-                enabled: !_loading,
+                enabled: !_busy,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
               ),
@@ -140,12 +168,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 label: 'Create account',
                 loading: _loading,
                 loadingLabel: 'Creating account…',
-                onPressed: _submit,
+                onPressed: _busy ? null : _submit,
               ),
               const SizedBox(height: AppSpace.s12),
               Center(
                 child: TextButton(
-                  onPressed: _loading ? null : () => context.pushReplacement('/login'),
+                  onPressed: _busy ? null : () => context.pushReplacement('/login'),
                   child: const Text('Already have an account? Log in'),
                 ),
               ),

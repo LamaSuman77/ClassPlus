@@ -10,6 +10,7 @@ import '../../widgets/inline_banner.dart';
 import '../../widgets/labeled_field.dart';
 import '../../widgets/primary_button.dart';
 import 'auth_controller.dart';
+import 'google_sign_in_button.dart';
 import 'validators.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -23,8 +24,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _loading = false;
+  bool _googleLoading = false;
   bool _submitted = false;
   ApiException? _error;
+
+  bool get _busy => _loading || _googleLoading;
 
   @override
   void dispose() {
@@ -36,6 +40,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? get _emailError => _submitted ? validateEmail(_email.text) : null;
   String? get _passwordError => _submitted && _password.text.isEmpty ? 'Enter your password' : null;
 
+  String _homeRoute() => ref.read(authControllerProvider).isAdmin ? '/admin' : '/lecturer';
+
   Future<void> _submit() async {
     setState(() {
       _submitted = true;
@@ -45,11 +51,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() => _loading = true);
     try {
       await ref.read(authControllerProvider.notifier).login(email: _email.text, password: _password.text);
-      if (mounted) context.go('/lecturer');
+      if (mounted) context.go(_homeRoute());
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    setState(() {
+      _error = null;
+      _googleLoading = true;
+    });
+    try {
+      await ref.read(authControllerProvider.notifier).loginWithGoogle();
+      if (mounted) context.go(_homeRoute());
+    } on ApiException catch (e) {
+      if (mounted && e.code != 'AUTH_CANCELED') setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _googleLoading = false);
     }
   }
 
@@ -75,7 +96,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               const SizedBox(height: AppSpace.s16),
               Semantics(header: true, child: const Text('Welcome back', style: AppText.titleLarge)),
               const SizedBox(height: AppSpace.s4),
-              const Text('Log in to build and run live sessions.', style: AppText.bodySecondary),
+              const Text('Log in as a teacher or system admin.', style: AppText.bodySecondary),
               const SizedBox(height: AppSpace.s20),
               if (error != null) ...[
                 InlineBanner(
@@ -83,7 +104,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   title: error.code == 'INVALID_CREDENTIALS' ? 'Incorrect email or password' : "Couldn't log in",
                   message: error.code == 'INVALID_CREDENTIALS' ? 'Check your details and try again.' : error.message,
                   actionLabel: 'Retry',
-                  onAction: _loading ? null : _submit,
+                  onAction: _busy ? null : _submit,
                 ),
                 const SizedBox(height: AppSpace.s16),
               ] else if (expired) ...[
@@ -104,7 +125,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.email],
-                enabled: !_loading,
+                enabled: !_busy,
                 onChanged: (_) => _submitted ? setState(() {}) : null,
               ),
               const SizedBox(height: AppSpace.s16),
@@ -113,7 +134,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 controller: _password,
                 helper: 'At least 8 characters',
                 errorText: _passwordError,
-                enabled: !_loading,
+                enabled: !_busy,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
               ),
@@ -123,12 +144,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 label: 'Log in',
                 loading: _loading,
                 loadingLabel: 'Signing in…',
-                onPressed: _submit,
+                onPressed: _busy ? null : _submit,
+              ),
+              const SizedBox(height: AppSpace.s16),
+              const OrDivider(),
+              const SizedBox(height: AppSpace.s16),
+              GoogleSignInButton(
+                key: const ValueKey('login-google'),
+                label: 'Continue with Google',
+                loading: _googleLoading,
+                onPressed: _busy ? null : _signInWithGoogle,
               ),
               const SizedBox(height: AppSpace.s12),
               Center(
                 child: TextButton(
-                  onPressed: _loading ? null : () => context.pushReplacement('/signup'),
+                  onPressed: _busy ? null : () => context.pushReplacement('/signup'),
                   child: const Text('New here? Create an account'),
                 ),
               ),

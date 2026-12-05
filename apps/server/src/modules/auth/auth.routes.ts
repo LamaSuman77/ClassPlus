@@ -3,9 +3,9 @@ import { destroyImage, verifyUploadedImage } from '../../lib/cloudinary';
 import { AppError } from '../../lib/errors';
 import { auth, col, db, iso, now } from '../../lib/firebase';
 import { logger } from '../../lib/logger';
-import type { TeacherDoc } from '../../lib/models';
+import type { AdminDoc, TeacherDoc } from '../../lib/models';
 import { parse } from '../../lib/validate';
-import { lecturerIdOf, requireFirebaseUser, requireLecturer } from '../../middleware/auth';
+import { lecturerIdOf, requireFirebaseUser, requireLecturer, resolveAdmin } from '../../middleware/auth';
 import { authLimiter } from '../../middleware/rateLimit';
 import { RegisterBody, UpdateMeBody } from './auth.schemas';
 
@@ -13,7 +13,33 @@ export function publicLecturer(id: string, t: TeacherDoc) {
   return { id, name: t.name, email: t.email, avatarUrl: t.avatarUrl ?? null, createdAt: iso(t.createdAt) };
 }
 
+export function publicAdmin(id: string, a: AdminDoc) {
+  return {
+    id,
+    name: a.name,
+    email: a.email,
+    role: a.role,
+    isMainAdmin: a.role === 'main_admin',
+    createdAt: iso(a.createdAt),
+    createdBy: a.createdBy ?? null,
+  };
+}
+
 export const authRouter = Router();
+
+/** Returns the signed-in account's role (main_admin / admin / teacher / null) and profile. */
+authRouter.get('/session', requireFirebaseUser, async (req, res) => {
+  const user = req.firebaseUser!;
+  const [admin, teacherSnap] = await Promise.all([resolveAdmin(user), col.teachers().doc(user.uid).get()]);
+  const teacher = teacherSnap.exists ? publicLecturer(user.uid, teacherSnap.data()!) : null;
+  if (admin) {
+    return res.json({ role: admin.role, admin: publicAdmin(user.uid, admin), lecturer: teacher });
+  }
+  if (teacher) {
+    return res.json({ role: 'teacher', admin: null, lecturer: teacher });
+  }
+  res.json({ role: null, admin: null, lecturer: null });
+});
 
 /**
  * Creates the teacher profile (teachers/{uid}) for the signed-in Firebase account and gives it

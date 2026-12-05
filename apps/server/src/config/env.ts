@@ -25,6 +25,8 @@ const EnvSchema = z.object({
   CLOUDINARY_API_KEY: z.string().default(''),
   CLOUDINARY_API_SECRET: z.string().default(''),
   CLOUDINARY_FOLDER: z.string().default('classpluse'),
+  /** Optional email that is automatically granted main_admin access on sign-in. */
+  MAIN_ADMIN_EMAIL: z.string().default(''),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

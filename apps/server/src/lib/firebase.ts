@@ -11,6 +11,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { env } from '../config/env';
 import type {
+  AdminDoc,
   ParticipantDoc,
   PresentationDoc,
   PulseDoc,
@@ -52,6 +53,7 @@ const typed = <T>(name: string) => db.collection(name) as FirebaseFirestore.Coll
 
 /** Top-level collections. Sub-collections hang off a session (see below). */
 export const col = {
+  admins: () => typed<AdminDoc>('admins'),
   teachers: () => typed<TeacherDoc>('teachers'),
   presentations: () => typed<PresentationDoc>('presentations'),
   slides: () => typed<SlideDoc>('slides'),

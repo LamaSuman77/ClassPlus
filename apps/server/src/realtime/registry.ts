@@ -4,6 +4,7 @@
  */
 export interface RealtimeNotifier {
   participantJoined(sessionId: string): void;
+  sessionEnded?(sessionId: string): void;
 }
 
 let current: RealtimeNotifier | null = null;

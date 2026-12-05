@@ -5,11 +5,14 @@
  *   npm run db:seed            (uses the same Firebase settings as the server: .env)
  */
 import { auth, col, db, newId, now } from '../src/lib/firebase';
-import type { SlideDoc, SlideType, TeacherDoc } from '../src/lib/models';
+import type { AdminDoc, SlideDoc, SlideType, TeacherDoc } from '../src/lib/models';
 
 const DEMO_EMAIL = 'demo@classpluse.app';
 const DEMO_PASSWORD = 'Password123!';
 const DEMO_NAME = 'Demo Lecturer';
+const MAIN_ADMIN_EMAIL = process.env.MAIN_ADMIN_EMAIL?.trim().toLowerCase() || 'admin@classpluse.app';
+const MAIN_ADMIN_PASSWORD = 'Admin123!';
+const MAIN_ADMIN_NAME = 'Main Admin';
 const PRESENTATION_TITLE = 'POP Lecture 4: Loops';
 
 const slides: Array<{ type: SlideType; question: string; options: Array<{ label: string; isCorrect?: boolean }> }> = [
@@ -25,19 +28,37 @@ const slides: Array<{ type: SlideType; question: string; options: Array<{ label:
   },
 ];
 
-async function demoUser() {
+async function ensureUser(email: string, password: string, displayName: string) {
   try {
-    const user = await auth.getUserByEmail(DEMO_EMAIL);
-    await auth.updateUser(user.uid, { password: DEMO_PASSWORD, displayName: DEMO_NAME });
+    const user = await auth.getUserByEmail(email);
+    await auth.updateUser(user.uid, { password, displayName });
     return user;
   } catch (err) {
     if ((err as { code?: string }).code !== 'auth/user-not-found') throw err;
-    return auth.createUser({ email: DEMO_EMAIL, password: DEMO_PASSWORD, displayName: DEMO_NAME });
+    return auth.createUser({ email, password, displayName });
   }
 }
 
+async function seedMainAdmin() {
+  const adminUser = await ensureUser(MAIN_ADMIN_EMAIL, MAIN_ADMIN_PASSWORD, MAIN_ADMIN_NAME);
+  await auth.setCustomUserClaims(adminUser.uid, { role: 'admin', isMainAdmin: true });
+  const ref = col.admins().doc(adminUser.uid);
+  if (!(await ref.get()).exists) {
+    const doc: AdminDoc = {
+      name: MAIN_ADMIN_NAME,
+      email: MAIN_ADMIN_EMAIL,
+      role: 'main_admin',
+      createdAt: now(),
+      createdBy: null,
+    };
+    await ref.set(doc);
+  }
+  console.log(`Seeded main admin ${MAIN_ADMIN_EMAIL} / ${MAIN_ADMIN_PASSWORD}`);
+}
+
 async function main() {
-  const user = await demoUser();
+  await seedMainAdmin();
+  const user = await ensureUser(DEMO_EMAIL, DEMO_PASSWORD, DEMO_NAME);
   await auth.setCustomUserClaims(user.uid, { role: 'teacher' });
   const teacherRef = col.teachers().doc(user.uid);
   if (!(await teacherRef.get()).exists) {

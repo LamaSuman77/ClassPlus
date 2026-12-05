@@ -24,34 +24,74 @@ class Lecturer {
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'email': email, 'avatarUrl': avatarUrl};
 }
 
-class AuthState {
-  const AuthState({this.lecturer, this.sessionExpired = false});
+class SystemAdmin {
+  const SystemAdmin({required this.id, required this.name, required this.email, required this.isMainAdmin});
 
-  /// The teacher profile from our server (teachers/{uid}); null when signed out.
+  final String id;
+  final String name;
+  final String email;
+  final bool isMainAdmin;
+
+  factory SystemAdmin.fromJson(Map<String, dynamic> j) => SystemAdmin(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        email: j['email'] as String,
+        isMainAdmin: j['isMainAdmin'] == true || j['role'] == 'main_admin',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'email': email,
+        'isMainAdmin': isMainAdmin,
+      };
+}
+
+class AuthState {
+  const AuthState({this.lecturer, this.admin, this.sessionExpired = false});
+
+  /// The teacher profile from our server (teachers/{uid}); null when signed out or admin-only.
   final Lecturer? lecturer;
+
+  /// The system admin profile (admins/{uid}); null for teachers or when signed out.
+  final SystemAdmin? admin;
 
   /// True right after an automatic logout caused by a 401 (shown on the login screen).
   final bool sessionExpired;
 
-  bool get isLoggedIn => lecturer != null;
+  bool get isLoggedIn => lecturer != null || admin != null;
+  bool get isAdmin => admin != null;
+  bool get isTeacher => lecturer != null;
 }
 
 final authControllerProvider = NotifierProvider<AuthController, AuthState>(AuthController.new);
 
-/// Sign-in with Firebase Auth, then the teacher profile from our server.
+/// Sign-in with Firebase Auth, then the teacher or admin profile from our server.
 class AuthController extends Notifier<AuthState> {
   @override
   AuthState build() {
     // Firebase keeps the sign-in between launches; the profile is cached so the app opens offline.
     final user = _gateway.currentUser;
-    final profile = ref.read(localStoreProvider).lecturerProfile;
-    if (user != null && profile != null) {
+    if (user == null) return const AuthState();
+    final store = ref.read(localStoreProvider);
+    SystemAdmin? admin;
+    Lecturer? lecturer;
+    final rawAdmin = store.adminProfile;
+    if (rawAdmin != null) {
       try {
-        final lecturer = Lecturer.fromJson(profile);
-        if (lecturer.id == user.uid) return AuthState(lecturer: lecturer);
-      } catch (_) {
-        // corrupted profile → treat as logged out
-      }
+        final parsed = SystemAdmin.fromJson(rawAdmin);
+        if (parsed.id == user.uid) admin = parsed;
+      } catch (_) {}
+    }
+    final rawProfile = store.lecturerProfile;
+    if (rawProfile != null) {
+      try {
+        final parsed = Lecturer.fromJson(rawProfile);
+        if (parsed.id == user.uid) lecturer = parsed;
+      } catch (_) {}
+    }
+    if (admin != null || lecturer != null) {
+      return AuthState(lecturer: lecturer, admin: admin);
     }
     return const AuthState();
   }
@@ -59,10 +99,20 @@ class AuthController extends Notifier<AuthState> {
   AuthGateway get _gateway => ref.read(authGatewayProvider);
   ApiClient get _api => ref.read(apiClientProvider);
 
-  Future<void> login({required String email, required String password}) async {
-    final user = await _gateway.signIn(email: email, password: password);
+  Future<void> login({required String email, required String password}) =>
+      _completeSignIn(() => _gateway.signIn(email: email, password: password), fallbackEmail: email);
+
+  /// Signs in (or creates an account) with Google, then loads or registers the teacher profile.
+  Future<void> loginWithGoogle() => _completeSignIn(_gateway.signInWithGoogle);
+
+  Future<void> _completeSignIn(Future<AuthUser> Function() authenticate, {String? fallbackEmail}) async {
+    final user = await authenticate();
     try {
-      await _loadProfile(fallbackName: _nameFromEmail(user.email ?? email));
+      final rawName = user.displayName?.trim();
+      final fallbackName = (rawName != null && rawName.isNotEmpty)
+          ? (rawName.length > 100 ? rawName.substring(0, 100) : rawName)
+          : _nameFromEmail(user.email ?? fallbackEmail ?? '');
+      await _loadProfile(fallbackName: fallbackName);
     } catch (_) {
       await _gateway.signOut();
       rethrow;
@@ -99,8 +149,17 @@ class AuthController extends Notifier<AuthState> {
   Future<void> refreshMe() async {
     if (!state.isLoggedIn) return;
     try {
-      final res = await _api.get<Map<String, dynamic>>('/auth/me');
-      await _save(Lecturer.fromJson(res['lecturer'] as Map<String, dynamic>));
+      final res = await _api.get<Map<String, dynamic>>('/auth/session');
+      final adminJson = res['admin'] as Map<String, dynamic>?;
+      final lecturerJson = res['lecturer'] as Map<String, dynamic>?;
+      if (adminJson == null && lecturerJson == null) {
+        await logout(expired: true);
+        return;
+      }
+      await _saveSession(
+        admin: adminJson == null ? null : SystemAdmin.fromJson(adminJson),
+        lecturer: lecturerJson == null ? null : Lecturer.fromJson(lecturerJson),
+      );
     } on ApiException catch (e) {
       // Offline etc.: keep the cached profile. Signed out elsewhere: log out here too.
       if (e.code == 'PROFILE_REQUIRED' || _gateway.currentUser == null) await logout(expired: true);
@@ -109,7 +168,7 @@ class AuthController extends Notifier<AuthState> {
 
   /// Saves a new avatar URL (from a signed upload), or removes the avatar with null.
   Future<void> updateAvatar(String? avatarUrl) async {
-    if (!state.isLoggedIn) return;
+    if (!state.isTeacher) return;
     final res = await _api.patch<Map<String, dynamic>>('/auth/me', {'avatarUrl': avatarUrl});
     await _save(Lecturer.fromJson(res['lecturer'] as Map<String, dynamic>));
   }
@@ -131,15 +190,19 @@ class AuthController extends Notifier<AuthState> {
   }
 
   Future<void> _loadProfile({required String fallbackName}) async {
-    try {
-      final res = await _api.get<Map<String, dynamic>>('/auth/me');
-      await _save(Lecturer.fromJson(res['lecturer'] as Map<String, dynamic>));
-    } on ApiException catch (e) {
-      if (e.code != 'PROFILE_REQUIRED') rethrow;
-      // A Firebase account without a teacher profile (sign-up was interrupted): create it now.
-      final res = await _api.post<Map<String, dynamic>>('/auth/register', {'name': fallbackName});
-      await _save(Lecturer.fromJson(res['lecturer'] as Map<String, dynamic>));
+    final session = await _api.get<Map<String, dynamic>>('/auth/session');
+    final adminJson = session['admin'] as Map<String, dynamic>?;
+    final lecturerJson = session['lecturer'] as Map<String, dynamic>?;
+    if (adminJson != null || lecturerJson != null) {
+      await _saveSession(
+        admin: adminJson == null ? null : SystemAdmin.fromJson(adminJson),
+        lecturer: lecturerJson == null ? null : Lecturer.fromJson(lecturerJson),
+      );
+      return;
     }
+    // A Firebase account without a teacher/admin profile: register as teacher now.
+    final res = await _api.post<Map<String, dynamic>>('/auth/register', {'name': fallbackName});
+    await _save(Lecturer.fromJson(res['lecturer'] as Map<String, dynamic>));
   }
 
   static String _nameFromEmail(String email) {
@@ -147,8 +210,13 @@ class AuthController extends Notifier<AuthState> {
     return local.isEmpty ? 'Teacher' : local[0].toUpperCase() + local.substring(1);
   }
 
-  Future<void> _save(Lecturer lecturer) async {
-    await ref.read(localStoreProvider).saveLecturer(lecturer.toJson());
-    state = AuthState(lecturer: lecturer);
+  Future<void> _save(Lecturer lecturer) => _saveSession(lecturer: lecturer);
+
+  Future<void> _saveSession({Lecturer? lecturer, SystemAdmin? admin}) async {
+    final store = ref.read(localStoreProvider);
+    await store.clearLecturer();
+    if (lecturer != null) await store.saveLecturer(lecturer.toJson());
+    if (admin != null) await store.saveAdmin(admin.toJson());
+    state = AuthState(lecturer: lecturer, admin: admin);
   }
 }

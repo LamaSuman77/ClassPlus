@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../widgets/common.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/image_widgets.dart';
 import '../../widgets/inline_banner.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -50,7 +51,7 @@ class LecturerHomeScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(AppSpace.s16),
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Column(
@@ -63,6 +64,25 @@ class LecturerHomeScreen extends ConsumerWidget {
                         const SizedBox(height: AppSpace.s4),
                         const Text('Ready to engage your class?', style: AppText.bodySecondary),
                       ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.s12),
+                  Semantics(
+                    button: true,
+                    label: 'Open profile and change photo',
+                    excludeSemantics: true,
+                    child: InkWell(
+                      key: const ValueKey('home-avatar'),
+                      customBorder: const CircleBorder(),
+                      onTap: () => context.go('/lecturer/profile'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: LecturerAvatar(
+                          name: lecturer?.name ?? '',
+                          url: lecturer?.avatarUrl,
+                          size: 44,
+                        ),
+                      ),
                     ),
                   ),
                 ],

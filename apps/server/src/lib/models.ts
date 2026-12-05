@@ -4,6 +4,16 @@ import type { Timestamp } from 'firebase-admin/firestore';
 export type SlideType = 'POLL' | 'QUIZ';
 export type SessionStatus = 'WAITING' | 'LIVE' | 'ENDED';
 export type PulseValue = 'FOLLOWING' | 'LOST';
+export type AdminRole = 'main_admin' | 'admin';
+
+/** admins/{uid}: system administrators (main_admin can add/remove admins). */
+export interface AdminDoc {
+  name: string;
+  email: string;
+  role: AdminRole;
+  createdAt: Timestamp;
+  createdBy: string | null;
+}
 
 /** teachers/{uid}: same shape as the team's Firebase backend, plus avatarUrl. */
 export interface TeacherDoc {

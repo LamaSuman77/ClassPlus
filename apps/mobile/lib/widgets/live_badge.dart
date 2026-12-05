@@ -44,7 +44,7 @@ class LiveBadge extends StatelessWidget {
   }
 }
 
-enum StatusPillTone { success, brand, neutral }
+enum StatusPillTone { success, brand, neutral, danger }
 
 /// Small rounded status pill, e.g. "● 12 students joined" or "18 answered".
 class StatusPill extends StatelessWidget {
@@ -60,6 +60,7 @@ class StatusPill extends StatelessWidget {
       StatusPillTone.success => (AppColors.successTint, AppColors.success),
       StatusPillTone.brand => (AppColors.brandTint, AppColors.brand),
       StatusPillTone.neutral => (AppColors.border, AppColors.textPrimary),
+      StatusPillTone.danger => (AppColors.dangerTint, AppColors.danger),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.s12, vertical: 6),

@@ -89,6 +89,7 @@ class PasswordField extends StatefulWidget {
     this.errorText,
     this.textInputAction,
     this.onSubmitted,
+    this.onChanged,
     this.enabled = true,
     this.newPassword = false,
     this.fieldKey,
@@ -100,6 +101,7 @@ class PasswordField extends StatefulWidget {
   final String? errorText;
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onChanged;
   final bool enabled;
   final bool newPassword;
   final Key? fieldKey;
@@ -123,6 +125,7 @@ class _PasswordFieldState extends State<PasswordField> {
       enabled: widget.enabled,
       textInputAction: widget.textInputAction,
       onSubmitted: widget.onSubmitted,
+      onChanged: widget.onChanged,
       autofillHints: [widget.newPassword ? AutofillHints.newPassword : AutofillHints.password],
       suffix: IconButton(
         tooltip: _hidden ? 'Show password' : 'Hide password',

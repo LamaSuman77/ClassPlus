@@ -2,10 +2,11 @@ import '../api/api_client.dart';
 
 /// The signed-in Firebase account (not yet the teacher profile, which comes from our server).
 class AuthUser {
-  const AuthUser({required this.uid, this.email});
+  const AuthUser({required this.uid, this.email, this.displayName});
 
   final String uid;
   final String? email;
+  final String? displayName;
 }
 
 /// Sign-in provider. The app uses Firebase Auth ([FirebaseAuthGateway]); tests can use the
@@ -20,6 +21,8 @@ abstract class AuthGateway {
   Future<AuthUser> signIn({required String email, required String password});
 
   Future<AuthUser> signUp({required String email, required String password});
+
+  Future<AuthUser> signInWithGoogle();
 
   /// A valid ID token for our server (refreshed automatically when close to expiry), or null
   /// when nobody is signed in.

@@ -1,19 +1,16 @@
-import 'dart:io' show Platform;
-
 /// Server base URL (REST + Socket.io), e.g. `--dart-define=API_URL=http://192.168.1.20:4000`.
-/// Defaults: Android emulator → host machine via 10.0.2.2; iOS simulator → localhost.
-/// Physical phones need API_URL set to the computer's LAN IP.
+/// Defaults to the production Render server; pass API_URL to override for local dev.
 abstract final class AppConfig {
   static const _fromEnv = String.fromEnvironment('API_URL');
 
   static String get serverUrl {
-    if (_fromEnv.isNotEmpty) return _fromEnv.endsWith('/') ? _fromEnv.substring(0, _fromEnv.length - 1) : _fromEnv;
-    try {
-      if (Platform.isAndroid) return 'http://10.0.2.2:4000';
-    } catch (_) {
-      // Platform is unavailable on some test hosts.
+    if (_fromEnv.isNotEmpty) {
+      return _fromEnv.endsWith('/')
+          ? _fromEnv.substring(0, _fromEnv.length - 1)
+          : _fromEnv;
     }
-    return 'http://localhost:4000';
+
+    return 'https://classplus-server.onrender.com';
   }
 
   static String get apiBase => '$serverUrl/api/v1';

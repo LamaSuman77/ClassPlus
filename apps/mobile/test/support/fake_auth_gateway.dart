@@ -18,6 +18,10 @@ class FakeAuthGateway implements AuthGateway {
       _user = AuthUser(uid: 'fake-uid', email: email);
 
   @override
+  Future<AuthUser> signInWithGoogle() async =>
+      _user = const AuthUser(uid: 'fake-google-uid', email: 'google@classpluse.app', displayName: 'Google Teacher');
+
+  @override
   Future<String?> idToken({bool forceRefresh = false}) async => _user == null ? null : 'fake-id-token';
 
   @override

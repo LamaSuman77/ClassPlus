@@ -91,7 +91,19 @@ export function attachRealtime(server: http.Server) {
     });
   }
 
-  setRealtime({ participantJoined: scheduleCount });
+  function notifySessionEnded(sessionId: string) {
+    io.to(room(sessionId)).emit('session:ended', { sessionId });
+    void io
+      .in(room(sessionId))
+      .except(lecturerRoom(sessionId))
+      .fetchSockets()
+      .then((sockets) => {
+        for (const s of sockets) s.disconnect(true);
+      })
+      .catch(() => {});
+  }
+
+  setRealtime({ participantJoined: scheduleCount, sessionEnded: notifySessionEnded });
 
   // ---------- authentication on connect ----------
 

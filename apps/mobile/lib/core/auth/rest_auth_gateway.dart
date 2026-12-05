@@ -31,6 +31,10 @@ class RestAuthGateway implements AuthGateway {
   Future<AuthUser> signUp({required String email, required String password}) =>
       _account('accounts:signUp', email, password);
 
+  @override
+  Future<AuthUser> signInWithGoogle() =>
+      throw ApiException('AUTH_FAILED', 'Google sign-in is only supported with FirebaseAuthGateway.');
+
   Future<AuthUser> _account(String op, String email, String password) async {
     final data = await _post(
       _url('identitytoolkit.googleapis.com', 'v1/$op'),

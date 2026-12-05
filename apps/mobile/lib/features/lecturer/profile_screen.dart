@@ -43,6 +43,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       await auth.updateAvatar(url);
     } on ApiException catch (e) {
       if (mounted) showError(context, e.message);
+    } catch (_) {
+      if (mounted) showError(context, "Couldn't load the selected photo. Please try again.");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -52,7 +54,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final ok = await confirmDialog(
       context,
       title: 'Log out?',
-      message: 'You can log back in any time with your email and password.',
+      message: 'You can log back in any time.',
       confirmLabel: 'Log out',
     );
     if (!ok || !mounted) return;

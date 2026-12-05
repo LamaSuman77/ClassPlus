@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import pinoHttp from 'pino-http';
 import { env } from './config/env';
+import { UPLOADS_ROOT } from './lib/cloudinary';
 import { logger } from './lib/logger';
 import { healthRouter } from './routes/health';
 import { apiRouter } from './routes';
@@ -23,6 +24,10 @@ export function createApp() {
   app.use(express.json({ limit: '100kb' }));
   app.use(pinoHttp({ logger, autoLogging: env.NODE_ENV !== 'test' }));
 
+  app.use('/uploads', (_req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  }, express.static(UPLOADS_ROOT));
   app.use('/health', healthRouter);
   app.use('/api/v1', apiRouter());
 

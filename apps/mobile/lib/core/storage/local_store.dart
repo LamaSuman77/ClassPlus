@@ -44,18 +44,23 @@ class LocalStore {
   final SharedPreferences _prefs;
 
   static const _kLecturer = 'lecturer.profile';
+  static const _kAdmin = 'admin.profile';
   static const _kStudentSession = 'student.session';
   static const _kAnswerQueue = 'student.answerQueue';
   static const _kHasJoined = 'student.hasJoinedBefore';
 
-  // ---- lecturer ----
+  // ---- lecturer & admin ----
   Map<String, dynamic>? get lecturerProfile => _decodeMap(_prefs.getString(_kLecturer));
+  Map<String, dynamic>? get adminProfile => _decodeMap(_prefs.getString(_kAdmin));
 
   /// Cached teacher profile, so the app opens offline. Sign-in itself is kept by Firebase Auth.
   Future<void> saveLecturer(Map<String, dynamic> profile) => _prefs.setString(_kLecturer, jsonEncode(profile));
 
+  Future<void> saveAdmin(Map<String, dynamic> profile) => _prefs.setString(_kAdmin, jsonEncode(profile));
+
   Future<void> clearLecturer() async {
     await _prefs.remove(_kLecturer);
+    await _prefs.remove(_kAdmin);
     await _prefs.remove('lecturer.token'); // left over from before Firebase Auth
   }
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidImageUrl } from '../../lib/cloudinary';
 import { DocId } from '../../lib/validate';
 
 export const MIN_OPTIONS = 2;
@@ -16,7 +17,7 @@ export const OptionInput = z.object({
 export type OptionInputT = z.infer<typeof OptionInput>;
 
 const Question = z.string().trim().min(1, 'Question is required').max(300);
-const ImageUrl = z.url({ protocol: /^https$/, message: 'Image URL must be an https URL' }).max(500);
+const ImageUrl = z.string().max(500).refine(isValidImageUrl, 'Image URL must be an https URL');
 const Options = z
   .array(OptionInput)
   .min(MIN_OPTIONS, `A slide needs at least ${MIN_OPTIONS} options`)
