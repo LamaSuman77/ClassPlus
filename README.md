@@ -249,3 +249,5 @@ receives `{ ok: true, ... }` or `{ ok: false, error: { code, message } }`.
   less memory: `emulator -avd <name> -memory 2048`. If it crashes on start, try `-gpu swiftshader_indirect`.
 - **App shows "Can't reach the server"**: check the server is running and the URL fits your device
   (see above). On a phone, `http://<LAN-IP>:4000/health` should open in its browser.
+
+  You can immediately log in as Main Admin (admin@classpluse.app / Admin123!), Teacher (demo@classpluse.app / Password123!
