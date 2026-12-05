@@ -19,11 +19,25 @@ export async function getOwnedSession(lecturerId: string, sessionId: string) {
   return session;
 }
 
-/** Shape sent in `session:state`. Students never receive `isCorrect`. */
+/** The pulse round of the slide on screen ('waiting' before the first slide). See PulseDoc. */
+export function pulseRound(session: Pick<SessionDoc, 'currentSlideId'>): string {
+  return session.currentSlideId ?? 'waiting';
+}
+
+export function isRevealed(session: Pick<SessionDoc, 'revealedSlideIds'>, slideId: string): boolean {
+  return (session.revealedSlideIds ?? []).includes(slideId);
+}
+
+/**
+ * Shape sent in `session:state`. Students never receive `isCorrect`; once the lecturer reveals a
+ * quiz answer they get `correctOptionId` for that slide only.
+ */
 export function buildState(session: LoadedSession, audience: Audience) {
   const slides = session.slides;
   const index = slides.findIndex((s) => s.id === session.currentSlideId);
   const slide = index >= 0 ? slides[index] : undefined;
+  const revealed = slide ? isRevealed(session, slide.id) : false;
+  const correctOptionId = slide?.options.find((o) => o.isCorrect)?.id;
   return {
     sessionId: session.id,
     status: session.status,
@@ -39,10 +53,14 @@ export function buildState(session: LoadedSession, audience: Audience) {
           options: slide.options.map((o) =>
             audience === 'lecturer' ? { id: o.id, label: o.label, isCorrect: o.isCorrect } : { id: o.id, label: o.label },
           ),
+          revealed,
+          ...(revealed && audience === 'student' && correctOptionId ? { correctOptionId } : {}),
         }
       : null,
     presentationTitle: session.presentationTitle,
-    ...(audience === 'lecturer' ? { code: session.code, isLastSlide: index === slides.length - 1 } : {}),
+    ...(audience === 'lecturer'
+      ? { code: session.code, isFirstSlide: index === 0, isLastSlide: index === slides.length - 1 }
+      : {}),
   };
 }
 
@@ -71,10 +89,11 @@ export async function resultsFor(session: LoadedSession, slideId: string) {
   return { slideId, counts, answered: counts.reduce((a, c) => a + c.count, 0), participants };
 }
 
-export async function pulseFor(sessionId: string) {
+/** Pulse totals for one round (one slide). Equality filters only, so no composite index is needed. */
+export async function pulseFor(sessionId: string, round: string) {
   const [following, lost] = await Promise.all(
     (['FOLLOWING', 'LOST'] as const).map(async (state) => {
-      const snap = await pulseOf(sessionId).where('state', '==', state).count().get();
+      const snap = await pulseOf(sessionId).where('round', '==', round).where('state', '==', state).count().get();
       return snap.data().count;
     }),
   );
@@ -128,6 +147,7 @@ export async function createSession(lecturerId: string, presentationId: string) 
             imageUrl: s.imageUrl ?? null,
             options: s.options,
           })),
+          revealedSlideIds: [],
           startedAt: now(),
           endedAt: null,
         };
@@ -170,10 +190,10 @@ export async function findActiveSessionByCode(code: string): Promise<LoadedSessi
 }
 
 export async function sessionSummary(session: LoadedSession) {
-  const [responses, participants, pulse] = await Promise.all([
+  const [responses, participants, pulses] = await Promise.all([
     responsesOf(session.id).get(),
     participantCount(session.id),
-    pulseFor(session.id),
+    pulseOf(session.id).get(),
   ]);
   const tally = new Map<string, number>();
   for (const d of responses.docs) {
@@ -182,6 +202,18 @@ export async function sessionSummary(session: LoadedSession) {
     tally.set(key, (tally.get(key) ?? 0) + 1);
   }
   const pct = (n: number, d: number) => (d === 0 ? 0 : Math.round((n / d) * 1000) / 10);
+
+  // Pulse per round (slide), so the summary shows where the class got lost.
+  const pulseByRound = new Map<string, { following: number; lost: number; total: number }>();
+  for (const d of pulses.docs) {
+    const { round, state } = d.data();
+    const t = pulseByRound.get(round) ?? { following: 0, lost: 0, total: 0 };
+    if (state === 'FOLLOWING') t.following += 1;
+    else t.lost += 1;
+    t.total += 1;
+    pulseByRound.set(round, t);
+  }
+  const pulseOfRound = (round: string) => pulseByRound.get(round) ?? { following: 0, lost: 0, total: 0 };
 
   const slides = session.slides.map((s) => {
     const options = s.options.map((o) => ({
@@ -200,6 +232,7 @@ export async function sessionSummary(session: LoadedSession) {
       responses: responseCount,
       options: options.map((o) => ({ ...o, percent: pct(o.count, responseCount) })),
       percentCorrect: s.type === 'QUIZ' ? pct(correct, responseCount) : null,
+      pulse: pulseOfRound(s.id),
     };
   });
 
@@ -211,7 +244,47 @@ export async function sessionSummary(session: LoadedSession) {
     startedAt: iso(session.startedAt),
     endedAt: iso(session.endedAt),
     participants,
-    pulse,
+    /** Pulse on the slide that was showing when the session ended. */
+    pulse: pulseOfRound(pulseRound(session)),
     slides,
+  };
+}
+
+/**
+ * Teaching activity for the Insights tab: totals across all of the lecturer's sessions plus the
+ * most recent ones. Equality filter only (no composite index); sorted in memory.
+ */
+export async function lecturerInsights(lecturerId: string, recentLimit = 10) {
+  const snap = await col.sessions().where('lecturerId', '==', lecturerId).get();
+  const sessions = snap.docs
+    .map((d) => ({ ...d.data(), id: d.id }))
+    .sort((a, b) => b.startedAt.toMillis() - a.startedAt.toMillis());
+
+  const rows = await Promise.all(
+    sessions.map(async (s) => {
+      const [participants, responses] = await Promise.all([
+        participantCount(s.id),
+        responsesOf(s.id).count().get().then((c) => c.data().count),
+      ]);
+      return {
+        sessionId: s.id,
+        presentationTitle: s.presentationTitle,
+        status: s.status,
+        startedAt: iso(s.startedAt),
+        endedAt: iso(s.endedAt),
+        participants,
+        responses,
+      };
+    }),
+  );
+
+  const totalParticipants = rows.reduce((a, r) => a + r.participants, 0);
+  const totalResponses = rows.reduce((a, r) => a + r.responses, 0);
+  return {
+    sessions: rows.length,
+    participants: totalParticipants,
+    responses: totalResponses,
+    avgResponsesPerSession: rows.length === 0 ? 0 : Math.round(totalResponses / rows.length),
+    recent: rows.slice(0, recentLimit),
   };
 }

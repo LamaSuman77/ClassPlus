@@ -127,7 +127,10 @@ class LiveState {
     this.currentIndex,
     this.code,
     this.presentationTitle,
+    this.isFirstSlide = false,
     this.isLastSlide = false,
+    this.revealed = false,
+    this.correctOptionId,
   });
 
   final String sessionId;
@@ -138,7 +141,14 @@ class LiveState {
   final int? currentIndex;
   final String? code;
   final String? presentationTitle;
+  final bool isFirstSlide;
   final bool isLastSlide;
+
+  /// The lecturer revealed the correct answer of the current (quiz) slide; answering is closed.
+  final bool revealed;
+
+  /// Sent to students only after the reveal. Lecturers read `isCorrect` on the options instead.
+  final String? correctOptionId;
 
   factory LiveState.fromJson(Map<String, dynamic> j) {
     final cs = j['currentSlide'] as Map<String, dynamic>?;
@@ -151,7 +161,10 @@ class LiveState {
       currentIndex: (cs?['index'] as num?)?.toInt(),
       code: j['code'] as String?,
       presentationTitle: j['presentationTitle'] as String?,
+      isFirstSlide: j['isFirstSlide'] == true,
       isLastSlide: j['isLastSlide'] == true,
+      revealed: cs?['revealed'] == true,
+      correctOptionId: cs?['correctOptionId'] as String?,
     );
   }
 }
@@ -220,6 +233,7 @@ class SummarySlide {
     required this.responses,
     required this.options,
     this.percentCorrect,
+    this.pulse = const PulseTotals(),
   });
 
   final String slideId;
@@ -229,6 +243,9 @@ class SummarySlide {
   final int responses;
   final List<SummaryOption> options;
   final double? percentCorrect;
+
+  /// Confusion pulse sent while this slide was on screen.
+  final PulseTotals pulse;
 
   SummaryOption? get topOption {
     if (responses == 0 || options.isEmpty) return null;
@@ -243,6 +260,7 @@ class SummarySlide {
         responses: (j['responses'] as num).toInt(),
         options: [for (final o in j['options'] as List) SummaryOption.fromJson(o as Map<String, dynamic>)],
         percentCorrect: (j['percentCorrect'] as num?)?.toDouble(),
+        pulse: j['pulse'] is Map<String, dynamic> ? PulseTotals.fromJson(j['pulse'] as Map<String, dynamic>) : const PulseTotals(),
       );
 }
 
@@ -275,5 +293,58 @@ class SessionSummary {
         pulse: PulseTotals.fromJson(j['pulse'] as Map<String, dynamic>),
         slides: [for (final s in j['slides'] as List) SummarySlide.fromJson(s as Map<String, dynamic>)],
         endedAt: _date(j['endedAt']),
+      );
+}
+
+/// One row of the Insights "Recent sessions" list.
+class SessionActivity {
+  const SessionActivity({
+    required this.sessionId,
+    required this.presentationTitle,
+    required this.status,
+    required this.participants,
+    required this.responses,
+    this.startedAt,
+  });
+
+  final String sessionId;
+  final String presentationTitle;
+  final SessionStatus status;
+  final int participants;
+  final int responses;
+  final DateTime? startedAt;
+
+  factory SessionActivity.fromJson(Map<String, dynamic> j) => SessionActivity(
+        sessionId: j['sessionId'] as String,
+        presentationTitle: (j['presentationTitle'] as String?) ?? 'Untitled',
+        status: SessionStatus.parse(j['status']),
+        participants: (j['participants'] as num).toInt(),
+        responses: (j['responses'] as num).toInt(),
+        startedAt: _date(j['startedAt']),
+      );
+}
+
+/// Teaching activity across all of the lecturer's sessions (`GET /sessions`).
+class Insights {
+  const Insights({
+    required this.sessions,
+    required this.participants,
+    required this.responses,
+    required this.avgResponsesPerSession,
+    required this.recent,
+  });
+
+  final int sessions;
+  final int participants;
+  final int responses;
+  final int avgResponsesPerSession;
+  final List<SessionActivity> recent;
+
+  factory Insights.fromJson(Map<String, dynamic> j) => Insights(
+        sessions: (j['sessions'] as num).toInt(),
+        participants: (j['participants'] as num).toInt(),
+        responses: (j['responses'] as num).toInt(),
+        avgResponsesPerSession: (j['avgResponsesPerSession'] as num).toInt(),
+        recent: [for (final r in (j['recent'] as List<dynamic>)) SessionActivity.fromJson(r as Map<String, dynamic>)],
       );
 }

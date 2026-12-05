@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { col } from '../src/lib/firebase';
+import { Timestamp } from 'firebase-admin/firestore';
+import { col, responsesOf } from '../src/lib/firebase';
 import * as tokens from '../src/lib/tokens';
 import { hashToken } from '../src/lib/tokens';
 import { endSession } from '../src/modules/sessions/session.service';
@@ -165,5 +166,48 @@ describe('GET /sessions/:id and /summary', () => {
 
     const other = await registerLecturer(app);
     await request(app).get(`/api/v1/sessions/${s.body.sessionId}/summary`).set(auth(other.token)).expect(404);
+  });
+});
+
+describe('GET /sessions (insights)', () => {
+  async function addActivity(sessionId: string, participants: number, responses: number) {
+    for (let i = 0; i < participants; i++) {
+      await col.participants().doc(`${sessionId}-p${i}`).create({ sessionId, participantId: `p${i}`, joinedAt: Timestamp.now() });
+    }
+    for (let i = 0; i < responses; i++) {
+      await responsesOf(sessionId)
+        .doc(`s_${i}`)
+        .set({ slideId: 's', optionId: 'o', participantId: `p${i}`, updatedAt: Timestamp.now() });
+    }
+  }
+
+  it('returns zeros and no recent sessions for a new lecturer', async () => {
+    const { token } = await registerLecturer(app);
+    const res = await request(app).get('/api/v1/sessions').set(auth(token)).expect(200);
+    expect(res.body).toEqual({ sessions: 0, participants: 0, responses: 0, avgResponsesPerSession: 0, recent: [] });
+  });
+
+  it("totals the lecturer's own sessions, newest first, and ignores other lecturers", async () => {
+    const owner = await registerLecturer(app);
+    const other = await registerLecturer(app);
+    const presentationId = await presentationWithSlides(owner.token);
+
+    const first = await request(app).post('/api/v1/sessions').set(auth(owner.token)).send({ presentationId });
+    await addActivity(first.body.sessionId, 3, 5);
+    await endSession(first.body.sessionId);
+    const second = await request(app).post('/api/v1/sessions').set(auth(owner.token)).send({ presentationId });
+    await addActivity(second.body.sessionId, 2, 2);
+
+    const res = await request(app).get('/api/v1/sessions').set(auth(owner.token)).expect(200);
+    expect(res.body).toMatchObject({ sessions: 2, participants: 5, responses: 7, avgResponsesPerSession: 4 });
+    expect(res.body.recent.map((r: { sessionId: string }) => r.sessionId)).toEqual([
+      second.body.sessionId,
+      first.body.sessionId,
+    ]);
+    expect(res.body.recent[1]).toMatchObject({ presentationTitle: 'Loops', status: 'ENDED', participants: 3, responses: 5 });
+
+    const otherRes = await request(app).get('/api/v1/sessions').set(auth(other.token)).expect(200);
+    expect(otherRes.body.sessions).toBe(0);
+    await request(app).get('/api/v1/sessions').expect(401);
   });
 });

@@ -130,8 +130,11 @@ describe('realtime full flow', () => {
 
     // --- summary ---
     const summary = await request(server.app).get(`/api/v1/sessions/${sessionId}/summary`).set(auth(token));
-    expect(summary.body).toMatchObject({ status: 'ENDED', participants: 3, pulse: { following: 3, lost: 0, total: 3 } });
+    // The pulses were sent on the poll; the quiz (on screen at the end) had none.
+    expect(summary.body).toMatchObject({ status: 'ENDED', participants: 3, pulse: { following: 0, lost: 0, total: 0 } });
     const [poll, quizSummary] = summary.body.slides;
+    expect(poll.pulse).toEqual({ following: 3, lost: 0, total: 3 });
+    expect(quizSummary.pulse).toEqual({ following: 0, lost: 0, total: 0 });
     expect(poll.responses).toBe(3);
     expect(poll.options.map((o: { count: number; percent: number }) => [o.count, o.percent])).toEqual([
       [2, 66.7],
@@ -169,7 +172,7 @@ describe('realtime auth, reconnects and validation', () => {
       error: { code: 'SESSION_NOT_LIVE' },
     });
     // Pulse is allowed in the waiting room
-    expect(await s.client.emit('pulse:set', { state: 'LOST' })).toEqual({ ok: true, state: 'LOST' });
+    expect(await s.client.emit('pulse:set', { state: 'LOST' })).toMatchObject({ ok: true, state: 'LOST', round: 'waiting' });
 
     expect(await s.client.emit('pulse:set', { state: 'BORED' })).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
     expect(await lecturer.emit('results:toggle', { show: 'yes' })).toMatchObject({
@@ -223,5 +226,99 @@ describe('realtime auth, reconnects and validation', () => {
     );
     await lecturer.waitFor('results:update', (p) => p.answered === 8, 3000);
     expect(lecturer.received('results:update').length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('reveal answer, previous slide, pulse per slide', () => {
+  async function liveSession() {
+    const { token, sessionId, code } = await setupSession();
+    const lecturer = await track(TestClient.connect(server.url, { token, sessionId }));
+    const s1 = await joinStudent(code);
+    const s2 = await joinStudent(code);
+    expect(await lecturer.emit('session:start')).toEqual({ ok: true });
+    const poll = await s1.client.waitFor('session:state', (p) => p.currentSlide?.index === 0);
+    return { token, sessionId, lecturer, s1, s2, poll };
+  }
+
+  it('reveals the quiz answer to students only after the lecturer asks, then closes answering', async () => {
+    const { lecturer, s1, s2 } = await liveSession();
+
+    // Polls have no correct answer.
+    expect(await lecturer.emit('answer:reveal')).toMatchObject({ ok: false, error: { code: 'NOT_A_QUIZ' } });
+
+    await lecturer.emit('slide:next');
+    const quiz = await s1.client.waitFor('session:state', (p) => p.currentSlide?.index === 1);
+    expect(quiz.currentSlide.revealed).toBe(false);
+    expect(quiz.currentSlide).not.toHaveProperty('correctOptionId');
+    const quizId = quiz.currentSlide.id as string;
+    const [wrong, , right] = quiz.currentSlide.options as Array<{ id: string }>;
+    await s1.client.emit('answer:submit', { slideId: quizId, optionId: right!.id });
+
+    // Students can't reveal it themselves.
+    expect(await s1.client.emit('answer:reveal')).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+
+    expect(await lecturer.emit('answer:reveal')).toEqual({ ok: true, slideId: quizId });
+    const revealed = await s2.client.waitFor('session:state', (p) => p.currentSlide?.revealed === true);
+    // quizSlide in helpers marks the third option as correct.
+    expect(revealed.currentSlide.correctOptionId).toBe(right!.id);
+    expect(revealed.currentSlide.options[0]).not.toHaveProperty('isCorrect');
+    const lecturerState = await lecturer.waitFor('session:state', (p) => p.currentSlide?.revealed === true);
+    expect(lecturerState.currentSlide).not.toHaveProperty('correctOptionId'); // lecturer already has isCorrect
+
+    // After the reveal nobody can answer or change their answer.
+    expect(await s2.client.emit('answer:submit', { slideId: quizId, optionId: right!.id })).toMatchObject({
+      ok: false,
+      error: { code: 'SLIDE_CLOSED' },
+    });
+    expect(await s1.client.emit('answer:submit', { slideId: quizId, optionId: wrong!.id })).toMatchObject({
+      ok: false,
+      error: { code: 'SLIDE_CLOSED' },
+    });
+    // Revealing twice is harmless.
+    expect(await lecturer.emit('answer:reveal')).toMatchObject({ ok: true });
+  });
+
+  it('goes back to the previous slide, and not before the first one', async () => {
+    const { lecturer, s1, poll } = await liveSession();
+    expect(await lecturer.emit('slide:prev')).toMatchObject({ ok: false, error: { code: 'NO_PREVIOUS_SLIDE' } });
+    const first = await lecturer.waitFor('session:state', (p) => p.currentSlide?.index === 0);
+    expect(first.isFirstSlide).toBe(true);
+
+    await lecturer.emit('slide:next');
+    await s1.client.waitFor('session:state', (p) => p.currentSlide?.index === 1);
+    s1.client.clear();
+    expect(await lecturer.emit('slide:prev')).toEqual({ ok: true });
+    const back = await s1.client.waitFor('session:state', (p) => p.currentSlide?.index === 0);
+    expect(back.currentSlide.id).toBe(poll.currentSlide.id);
+
+    // The poll is open again: students can answer it.
+    expect(
+      await s1.client.emit('answer:submit', { slideId: poll.currentSlide.id, optionId: poll.currentSlide.options[0].id }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('counts the pulse per slide, so an old "lost" stops counting when the slide changes', async () => {
+    const { token, sessionId, lecturer, s1, s2 } = await liveSession();
+    await s1.client.emit('pulse:set', { state: 'LOST' });
+    await s2.client.emit('pulse:set', { state: 'FOLLOWING' });
+    await lecturer.waitFor('pulse:update', (p) => p.lost === 1 && p.following === 1);
+
+    lecturer.clear();
+    await lecturer.emit('slide:next');
+    await lecturer.waitFor('pulse:update', (p) => p.total === 0); // fresh round for the new slide
+    await s1.client.emit('pulse:set', { state: 'FOLLOWING' });
+    await lecturer.waitFor('pulse:update', (p) => p.following === 1 && p.lost === 0 && p.total === 1);
+
+    // Back on the first slide, its pulse is still there.
+    lecturer.clear();
+    await lecturer.emit('slide:prev');
+    await lecturer.waitFor('pulse:update', (p) => p.lost === 1 && p.following === 1);
+
+    await lecturer.emit('session:end');
+    const summary = await request(server.app).get(`/api/v1/sessions/${sessionId}/summary`).set(auth(token));
+    const [first, second] = summary.body.slides;
+    expect(first.pulse).toEqual({ following: 1, lost: 1, total: 2 });
+    expect(second.pulse).toEqual({ following: 1, lost: 0, total: 1 });
+    expect(summary.body.pulse).toEqual({ following: 1, lost: 1, total: 2 }); // ended on the first slide
   });
 });

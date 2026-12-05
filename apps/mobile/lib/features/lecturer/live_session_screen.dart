@@ -268,6 +268,16 @@ class _Dashboard extends ConsumerWidget {
     if (ok) await ref.read(lecturerLiveProvider(sessionId).notifier).end();
   }
 
+  Future<void> _reveal(BuildContext context, WidgetRef ref) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Reveal the answer?',
+      message: 'Students will see the correct answer and can no longer answer or change their answer to this question.',
+      confirmLabel: 'Reveal answer',
+    );
+    if (ok) await ref.read(lecturerLiveProvider(sessionId).notifier).revealAnswer();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final live = state.live!;
@@ -348,6 +358,13 @@ class _Dashboard extends ConsumerWidget {
                   const SizedBox(height: AppSpace.s16),
                 ],
               ],
+              if (slide != null && slide.type == SlideType.quiz) ...[
+                _RevealCard(
+                  revealed: live.revealed,
+                  onReveal: offline || state.busy ? null : () => _reveal(context, ref),
+                ),
+                const SizedBox(height: AppSpace.s12),
+              ],
               const SizedBox(height: AppSpace.s4),
               _PulsePanel(pulse: state.pulse, participants: state.participants),
               const SizedBox(height: AppSpace.s12),
@@ -381,7 +398,17 @@ class _Dashboard extends ConsumerWidget {
                   onPressed: offline ? null : () => _end(context, ref),
                 ),
               ),
-              const SizedBox(width: AppSpace.s12),
+              const SizedBox(width: AppSpace.s8),
+              Expanded(
+                flex: 2,
+                child: SecondaryButton(
+                  key: const ValueKey('previous-slide'),
+                  label: 'Back',
+                  icon: Icons.arrow_back_rounded,
+                  onPressed: offline || state.busy || live.isFirstSlide ? null : controller.previous,
+                ),
+              ),
+              const SizedBox(width: AppSpace.s8),
               Expanded(
                 flex: 3,
                 child: live.isLastSlide
@@ -406,6 +433,45 @@ class _Dashboard extends ConsumerWidget {
   }
 }
 
+/// Quiz only: reveal the correct answer to students (closes answering for this question).
+class _RevealCard extends StatelessWidget {
+  const _RevealCard({required this.revealed, required this.onReveal});
+  final bool revealed;
+  final VoidCallback? onReveal;
+
+  @override
+  Widget build(BuildContext context) {
+    if (revealed) {
+      return Semantics(
+        liveRegion: true,
+        child: Container(
+          key: const ValueKey('answer-revealed'),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.s16, vertical: AppSpace.s12),
+          decoration: BoxDecoration(color: AppColors.successTint, borderRadius: BorderRadius.circular(AppRadius.md)),
+          child: Row(
+            children: [
+              const Icon(Icons.visibility_rounded, color: AppColors.success, size: 20),
+              const SizedBox(width: AppSpace.s8),
+              Expanded(
+                child: Text(
+                  'Answer revealed to students. Answering is closed.',
+                  style: AppText.label.copyWith(color: AppColors.success),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return SecondaryButton(
+      key: const ValueKey('reveal-answer'),
+      label: 'Reveal answer to students',
+      icon: Icons.visibility_outlined,
+      onPressed: onReveal,
+    );
+  }
+}
+
 /// Confusion pulse: % following vs % lost, with icons and numbers (never colour alone).
 class _PulsePanel extends StatelessWidget {
   const _PulsePanel({required this.pulse, required this.participants});
@@ -421,12 +487,16 @@ class _PulsePanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionLabel(
-            'Confusion pulse',
+            'Confusion pulse · this slide',
             trailing: Text('${pulse.total} of $participants responded', style: AppText.caption),
           ),
           const SizedBox(height: AppSpace.s12),
           if (pulse.total == 0)
-            const Text('No pulse yet. Students can tap "I\'m following" or "I\'m lost" at any time.', style: AppText.bodySecondary)
+            const Text(
+              'No pulse for this slide yet. Students can tap "I\'m following" or "I\'m lost" at any time; '
+              'it starts fresh on each slide.',
+              style: AppText.bodySecondary,
+            )
           else ...[
             Row(
               children: [

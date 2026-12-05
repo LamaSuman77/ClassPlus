@@ -69,6 +69,8 @@ class LecturerRepository {
     return (sessionId: res['sessionId'] as String, code: res['code'] as String);
   }
 
+  Future<Insights> insights() async => Insights.fromJson(await _api.get<Map<String, dynamic>>('/sessions'));
+
   Future<SessionSummary> summary(String sessionId) async =>
       SessionSummary.fromJson(await _api.get<Map<String, dynamic>>('/sessions/$sessionId/summary'));
 }

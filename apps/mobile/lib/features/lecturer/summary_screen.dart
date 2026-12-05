@@ -73,7 +73,8 @@ class SummaryScreen extends ConsumerWidget {
   }
 
   Widget _content(BuildContext context, SessionSummary s) {
-    if (s.totalResponses == 0 && s.pulse.total == 0) {
+    final anyPulse = s.pulse.total > 0 || s.slides.any((q) => q.pulse.total > 0);
+    if (s.totalResponses == 0 && !anyPulse) {
       return ListView(
         padding: const EdgeInsets.all(AppSpace.s16),
         children: [
@@ -121,10 +122,7 @@ class SummaryScreen extends ConsumerWidget {
               const SizedBox(width: AppSpace.s12),
               Expanded(
                 child: Text(
-                  s.pulse.total == 0
-                      ? 'No confusion pulse was sent'
-                      : 'Final pulse: ${s.pulse.followingPct.round()}% following, ${s.pulse.lostPct.round()}% lost '
-                          '(${s.pulse.total} students)',
+                  _pulseHeadline(s, anyPulse),
                   style: AppText.body,
                 ),
               ),
@@ -148,12 +146,26 @@ class SummaryScreen extends ConsumerWidget {
     );
   }
 
+  /// The pulse counts per slide, so the headline points at the slide where most students were lost.
+  static String _pulseHeadline(SessionSummary s, bool anyPulse) {
+    if (!anyPulse) return 'No confusion pulse was sent';
+    final indexed = s.slides.indexed.where((e) => e.$2.pulse.total > 0).toList();
+    if (indexed.isEmpty) {
+      return 'Pulse on the last slide: ${s.pulse.followingPct.round()}% following, ${s.pulse.lostPct.round()}% lost';
+    }
+    final (i, worst) = indexed.reduce((a, b) => b.$2.pulse.lostPct > a.$2.pulse.lostPct ? b : a);
+    if (worst.pulse.lost == 0) return 'Everyone who sent a pulse was following';
+    return 'Most lost on question ${i + 1}: ${worst.pulse.lostPct.round()}% lost '
+        '(${worst.pulse.lost} of ${worst.pulse.total} students)';
+  }
+
   static String _meta(SummarySlide q) {
+    final pulse = q.pulse.total == 0 ? '' : ' · ${q.pulse.lostPct.round()}% lost';
     final base = plural(q.responses, 'response');
-    if (q.responses == 0) return base;
-    if (q.type == SlideType.quiz) return '$base · ${q.percentCorrect?.round() ?? 0}% correct';
+    if (q.responses == 0) return '$base$pulse';
+    if (q.type == SlideType.quiz) return '$base · ${q.percentCorrect?.round() ?? 0}% correct$pulse';
     final top = q.topOption!;
-    return '$base · ${top.percent.round()}% said ${top.label}';
+    return '$base · ${top.percent.round()}% said ${top.label}$pulse';
   }
 }
 
@@ -236,6 +248,21 @@ class QuestionDetailScreen extends ConsumerWidget {
                   ),
                 ),
               ],
+              const SizedBox(height: AppSpace.s12),
+              AppCard(
+                key: const ValueKey('question-pulse'),
+                child: Row(
+                  children: [
+                    const Expanded(child: Text('Confusion pulse', style: AppText.body)),
+                    Text(
+                      q.pulse.total == 0
+                          ? 'None sent'
+                          : '${q.pulse.lostPct.round()}% lost (${q.pulse.lost} of ${q.pulse.total})',
+                      style: AppText.bodyStrong.copyWith(color: q.pulse.lost > 0 ? AppColors.danger : AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

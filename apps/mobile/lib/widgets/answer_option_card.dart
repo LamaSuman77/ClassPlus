@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/tokens.dart';
 
+/// How an option is marked after the lecturer reveals a quiz answer.
+enum OptionReveal { none, correct, wrongChoice }
+
 /// Large (≥ 64 pt) single-choice option row. Selection is shown by a filled radio, a check icon,
 /// a thicker border and tint, and is announced to screen readers — colour is never the only signal.
 class AnswerOptionCard extends StatelessWidget {
@@ -13,6 +16,7 @@ class AnswerOptionCard extends StatelessWidget {
     required this.onTap,
     this.index,
     this.total,
+    this.reveal = OptionReveal.none,
   });
 
   final String label;
@@ -23,26 +27,38 @@ class AnswerOptionCard extends StatelessWidget {
   final int? index;
   final int? total;
 
+  /// After a reveal: the correct option, or the student's wrong choice (shown with icon + text).
+  final OptionReveal reveal;
+
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final position = (index != null && total != null) ? 'Option ${index! + 1} of $total. ' : '';
+    final (revealColor, revealTint, revealIcon, revealText) = switch (reveal) {
+      OptionReveal.correct => (AppColors.success, AppColors.successTint, Icons.check_circle_rounded, 'Correct answer'),
+      OptionReveal.wrongChoice => (AppColors.danger, AppColors.dangerTint, Icons.cancel_rounded, 'Your answer'),
+      OptionReveal.none => (null, null, null, null),
+    };
     return Semantics(
       container: true,
       button: true,
       inMutuallyExclusiveGroup: true,
       selected: selected,
       enabled: enabled,
-      label: '$position$label',
+      label: '$position$label${revealText == null ? '' : '. $revealText'}',
       onTap: onTap,
       excludeSemantics: true,
       child: Opacity(
-        opacity: enabled ? 1 : 0.6,
+        // Revealed options stay fully visible even though they can't be tapped any more.
+        opacity: enabled || revealColor != null ? 1 : 0.6,
         child: Material(
-          color: selected ? AppColors.brandTint : AppColors.surface,
+          color: revealTint ?? (selected ? AppColors.brandTint : AppColors.surface),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.md),
-            side: BorderSide(color: selected ? AppColors.brand : AppColors.border, width: selected ? 2 : 1),
+            side: BorderSide(
+              color: revealColor ?? (selected ? AppColors.brand : AppColors.border),
+              width: selected || revealColor != null ? 2 : 1,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -56,7 +72,13 @@ class AnswerOptionCard extends StatelessWidget {
                     _RadioDot(selected: selected),
                     const SizedBox(width: AppSpace.s12),
                     Expanded(child: Text(label, style: selected ? AppText.bodyStrong : AppText.body)),
-                    if (selected) const Icon(Icons.check_rounded, color: AppColors.brand, size: 22),
+                    if (revealColor != null) ...[
+                      const SizedBox(width: AppSpace.s8),
+                      Icon(revealIcon, color: revealColor, size: 22),
+                      const SizedBox(width: AppSpace.s4),
+                      Text(revealText!, style: AppText.label.copyWith(color: revealColor)),
+                    ] else if (selected)
+                      const Icon(Icons.check_rounded, color: AppColors.brand, size: 22),
                   ],
                 ),
               ),

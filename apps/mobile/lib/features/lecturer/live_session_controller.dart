@@ -116,6 +116,8 @@ class LecturerLiveController extends Notifier<LecturerLiveState> {
 
   Future<bool> start() => _act('session:start');
   Future<bool> next() => _act('slide:next');
+  Future<bool> previous() => _act('slide:prev');
+  Future<bool> revealAnswer() => _act('answer:reveal');
   Future<bool> end() => _act('session:end');
   Future<bool> setShowResults(bool show) => _act('results:toggle', {'show': show});
 

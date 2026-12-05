@@ -67,6 +67,8 @@ export interface SessionDoc {
   status: SessionStatus;
   currentSlideId: string | null;
   showResultsToStudents: boolean;
+  /** QUIZ slides whose correct answer was shown to students (answers to them are closed). */
+  revealedSlideIds?: string[];
   slides: SessionSlide[];
   startedAt: Timestamp;
   endedAt: Timestamp | null;
@@ -92,8 +94,14 @@ export interface ResponseDoc {
   updatedAt: Timestamp;
 }
 
-/** sessions/{id}/pulse/{participantId} */
+/**
+ * sessions/{id}/pulse/{round}_{participantId}. A pulse belongs to one "round": the slide that
+ * was on screen when it was sent ('waiting' before the first slide). A new slide starts a new
+ * round, so an old "I'm lost" no longer counts once the lecturer has moved on.
+ */
 export interface PulseDoc {
+  round: string;
+  participantId: string;
   state: PulseValue;
   updatedAt: Timestamp;
 }

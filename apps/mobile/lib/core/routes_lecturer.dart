@@ -2,7 +2,10 @@ import 'package:go_router/go_router.dart';
 
 import '../features/lecturer/builder_screen.dart';
 import '../features/lecturer/home_screen.dart';
+import '../features/lecturer/insights_screen.dart';
+import '../features/lecturer/lecturer_shell.dart';
 import '../features/lecturer/live_session_screen.dart';
+import '../features/lecturer/profile_screen.dart';
 import '../features/lecturer/slide_editor_screen.dart';
 import '../features/lecturer/summary_screen.dart';
 import 'models.dart';
@@ -10,21 +13,39 @@ import 'page_transitions.dart';
 
 /// Lecturer area (requires login; see the redirect in router.dart).
 final lecturerRoutes = <RouteBase>[
-  GoRoute(path: '/lecturer', pageBuilder: (_, s) => appPage(s, const LecturerHomeScreen())),
+  // Tabs: Home, Insights, Profile (bottom bar). Everything below opens over the bar.
+  StatefulShellRoute.indexedStack(
+    pageBuilder: (_, s, shell) => appPage(s, LecturerShell(shell: shell)),
+    branches: [
+      StatefulShellBranch(
+        routes: [GoRoute(path: '/lecturer', builder: (_, _) => const LecturerHomeScreen())],
+      ),
+      StatefulShellBranch(
+        routes: [GoRoute(path: '/lecturer/insights', builder: (_, _) => const InsightsScreen())],
+      ),
+      StatefulShellBranch(
+        routes: [GoRoute(path: '/lecturer/profile', builder: (_, _) => const ProfileScreen())],
+      ),
+    ],
+  ),
   GoRoute(
     path: '/lecturer/presentations/:id',
     pageBuilder: (_, s) => appPage(s, BuilderScreen(presentationId: s.pathParameters['id']!)),
   ),
   GoRoute(
     path: '/lecturer/presentations/:id/slides/new',
-    pageBuilder: (_, s) => appPage(s, SlideEditorScreen(
-      presentationId: s.pathParameters['id']!,
-      initialType: SlideType.parse(s.uri.queryParameters['type']),
-    )),
+    pageBuilder: (_, s) => appPage(
+      s,
+      SlideEditorScreen(
+        presentationId: s.pathParameters['id']!,
+        initialType: SlideType.parse(s.uri.queryParameters['type']),
+      ),
+    ),
   ),
   GoRoute(
     path: '/lecturer/presentations/:id/slides/:slideId',
-    pageBuilder: (_, s) => appPage(s, SlideEditorScreen(presentationId: s.pathParameters['id']!, slideId: s.pathParameters['slideId'])),
+    pageBuilder: (_, s) =>
+        appPage(s, SlideEditorScreen(presentationId: s.pathParameters['id']!, slideId: s.pathParameters['slideId'])),
   ),
   GoRoute(
     path: '/lecturer/sessions/:id',
@@ -36,9 +57,9 @@ final lecturerRoutes = <RouteBase>[
   ),
   GoRoute(
     path: '/lecturer/sessions/:id/summary/:index',
-    pageBuilder: (_, s) => appPage(s, QuestionDetailScreen(
-      sessionId: s.pathParameters['id']!,
-      index: int.tryParse(s.pathParameters['index']!) ?? 0,
-    )),
+    pageBuilder: (_, s) => appPage(
+      s,
+      QuestionDetailScreen(sessionId: s.pathParameters['id']!, index: int.tryParse(s.pathParameters['index']!) ?? 0),
+    ),
   ),
 ];

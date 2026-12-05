@@ -72,4 +72,22 @@ void main() {
     );
     handle.dispose();
   });
+
+  testWidgets('after a reveal the correct option and a wrong choice are marked with icon and text', (tester) async {
+    await tester.pumpWidget(_wrap(const Column(children: [
+      AnswerOptionCard(label: 'do-while', selected: false, onTap: null, reveal: OptionReveal.correct),
+      AnswerOptionCard(label: 'for', selected: true, onTap: null, reveal: OptionReveal.wrongChoice),
+      AnswerOptionCard(label: 'while', selected: false, onTap: null),
+    ])));
+    expect(find.text('Correct answer'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(find.text('Your answer'), findsOneWidget);
+    expect(find.byIcon(Icons.cancel_rounded), findsOneWidget);
+
+    // Screen readers hear the mark too, not only the colour.
+    final handle = tester.ensureSemantics();
+    expect(find.bySemanticsLabel(RegExp('do-while. Correct answer')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('for. Your answer')), findsOneWidget);
+    handle.dispose();
+  });
 }

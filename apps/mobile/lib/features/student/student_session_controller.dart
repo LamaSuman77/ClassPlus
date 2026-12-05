@@ -46,6 +46,12 @@ class StudentState {
   bool get isOffline => connection != ConnectionStatus.connected;
   Slide? get slide => live?.currentSlide;
 
+  /// The lecturer revealed the correct answer: the question is closed.
+  bool get revealed => live?.revealed ?? false;
+
+  /// Only set after the reveal (the server never sends `isCorrect` to students).
+  String? get correctOptionId => revealed ? live?.correctOptionId : null;
+
   /// Results are only kept when the lecturer allows it and they match the current slide.
   LiveResults? get visibleResults =>
       (live?.showResultsToStudents ?? false) && results?.slideId == slide?.id ? results : null;
@@ -61,6 +67,7 @@ class StudentState {
     bool clearSubmitted = false,
     AnswerStatus? answerStatus,
     PulseState? pulse,
+    bool clearPulse = false,
     bool? pulsePending,
     String? error,
     bool clearError = false,
@@ -74,7 +81,7 @@ class StudentState {
         selectedOptionId: clearSelected ? null : (selectedOptionId ?? this.selectedOptionId),
         submittedOptionId: clearSubmitted ? null : (submittedOptionId ?? this.submittedOptionId),
         answerStatus: answerStatus ?? this.answerStatus,
-        pulse: pulse ?? this.pulse,
+        pulse: clearPulse ? null : (pulse ?? this.pulse),
         pulsePending: pulsePending ?? this.pulsePending,
         error: clearError ? null : (error ?? this.error),
         ended: ended ?? this.ended,
@@ -90,6 +97,10 @@ class StudentSessionController extends Notifier<StudentState> {
   SessionSocket? _socket;
   StreamSubscription<ConnectionStatus>? _statusSub;
   late StudentSession _session;
+
+  /// Answers this phone has sent in this session, by slide, so they show again when the lecturer
+  /// goes back to an earlier slide.
+  final Map<String, String> _answers = {};
 
   LocalStore get _store => ref.read(localStoreProvider);
 
@@ -137,8 +148,20 @@ class StudentSessionController extends Notifier<StudentState> {
       return;
     }
     if (prevSlide != null && prevSlide != newSlide) {
-      // Lecturer moved on: reset the answer UI for the new question.
-      state = state.copyWith(live: next, clearSelected: true, clearSubmitted: true, answerStatus: AnswerStatus.none);
+      // Lecturer changed slide: show this phone's earlier answer to it (if any), and start a new
+      // pulse, because the pulse counts per slide.
+      final earlier = newSlide == null ? null : _answers[newSlide];
+      state = state.copyWith(
+        live: next,
+        selectedOptionId: earlier,
+        clearSelected: earlier == null,
+        submittedOptionId: earlier,
+        clearSubmitted: earlier == null,
+        answerStatus: earlier == null ? AnswerStatus.none : AnswerStatus.recorded,
+        clearPulse: true,
+        pulsePending: false,
+        clearError: true,
+      );
     } else {
       state = state.copyWith(live: next);
     }
@@ -150,6 +173,7 @@ class StudentSessionController extends Notifier<StudentState> {
     var next = state;
     if (answer is Map && answer['slideId'] == state.slide?.id && next.answerStatus != AnswerStatus.queued) {
       final optionId = answer['optionId'] as String;
+      _answers[answer['slideId'] as String] = optionId;
       next = next.copyWith(selectedOptionId: optionId, submittedOptionId: optionId, answerStatus: AnswerStatus.recorded);
     }
     if (pulse != null && !state.pulsePending) next = next.copyWith(pulse: pulse);
@@ -163,7 +187,7 @@ class StudentSessionController extends Notifier<StudentState> {
   }
 
   void select(String optionId) {
-    if (state.answerStatus == AnswerStatus.closed) return;
+    if (state.answerStatus == AnswerStatus.closed || state.revealed) return;
     state = state.copyWith(selectedOptionId: optionId, clearError: true);
   }
 
@@ -171,7 +195,7 @@ class StudentSessionController extends Notifier<StudentState> {
   Future<void> submit() async {
     final slide = state.slide;
     final optionId = state.selectedOptionId;
-    if (slide == null || optionId == null) return;
+    if (slide == null || optionId == null || state.revealed) return;
     final queued = QueuedAnswer(sessionId: _session.sessionId, slideId: slide.id, optionId: optionId);
 
     if (state.isOffline) {
@@ -183,6 +207,7 @@ class StudentSessionController extends Notifier<StudentState> {
     final res = await _socket!.emit('answer:submit', {'slideId': slide.id, 'optionId': optionId});
     if (res.ok) {
       await _store.removeQueued(queued);
+      _answers[slide.id] = optionId;
       state = state.copyWith(submittedOptionId: optionId, answerStatus: AnswerStatus.recorded);
     } else if (res.code == 'OFFLINE' || res.isTimeout) {
       await _store.enqueueAnswer(queued);
@@ -209,6 +234,7 @@ class StudentSessionController extends Notifier<StudentState> {
     if (socket == null) return;
     for (final q in _store.answerQueue.where((q) => q.sessionId == _session.sessionId)) {
       final res = await socket.emit('answer:submit', {'slideId': q.slideId, 'optionId': q.optionId});
+      if (res.ok) _answers[q.slideId] = q.optionId;
       if (res.ok || (res.code != 'OFFLINE' && !res.isTimeout)) await _store.removeQueued(q);
       if (q.slideId == state.slide?.id) {
         state = state.copyWith(

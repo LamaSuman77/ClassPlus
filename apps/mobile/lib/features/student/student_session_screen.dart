@@ -176,7 +176,9 @@ class _QuestionView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final slide = state.slide!;
-    final closed = state.answerStatus == AnswerStatus.closed;
+    final revealed = state.revealed;
+    final correctId = state.correctOptionId;
+    final closed = state.answerStatus == AnswerStatus.closed || revealed;
     final sending = state.answerStatus == AnswerStatus.sending;
     final changed = state.selectedOptionId != null && state.selectedOptionId != state.submittedOptionId;
     final hasSubmitted = state.submittedOptionId != null;
@@ -202,8 +204,13 @@ class _QuestionView extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppSpace.s16),
-              const SectionLabel('Choose one'),
-              const SizedBox(height: AppSpace.s12),
+              if (revealed) ...[
+                _RevealBanner(submittedOptionId: state.submittedOptionId, correctOptionId: correctId),
+                const SizedBox(height: AppSpace.s12),
+              ] else ...[
+                const SectionLabel('Choose one'),
+                const SizedBox(height: AppSpace.s12),
+              ],
               for (final (i, o) in slide.options.indexed) ...[
                 AnswerOptionCard(
                   key: ValueKey('option-$i'),
@@ -211,15 +218,20 @@ class _QuestionView extends StatelessWidget {
                   index: i,
                   total: slide.options.length,
                   selected: state.selectedOptionId == o.id,
+                  reveal: !revealed
+                      ? OptionReveal.none
+                      : o.id == correctId
+                          ? OptionReveal.correct
+                          : (o.id == state.submittedOptionId ? OptionReveal.wrongChoice : OptionReveal.none),
                   onTap: closed || sending ? null : () => controller.select(o.id),
                 ),
                 const SizedBox(height: AppSpace.s12),
               ],
-              if (state.error != null) ...[
+              if (state.error != null && !revealed) ...[
                 InlineBanner(title: closed ? 'Question closed' : "Couldn't send your answer", message: state.error),
                 const SizedBox(height: AppSpace.s12),
               ],
-              if (hasSubmitted && !changed) _AnswerStatusPill(status: state.answerStatus),
+              if (hasSubmitted && !changed && !revealed) _AnswerStatusPill(status: state.answerStatus),
               if (results != null) ...[
                 const SizedBox(height: AppSpace.s16),
                 const SectionLabel('Class so far'),
@@ -242,7 +254,7 @@ class _QuestionView extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(AppSpace.s16, AppSpace.s8, AppSpace.s16, AppSpace.s12),
           child: PrimaryButton(
             key: const ValueKey('submit-answer'),
-            label: hasSubmitted ? 'Change answer' : 'Submit answer',
+            label: revealed ? 'Answer revealed' : (hasSubmitted ? 'Change answer' : 'Submit answer'),
             loading: sending,
             loadingLabel: 'Sending…',
             // Disabled until an option is chosen, and while the choice equals what was sent.
@@ -251,6 +263,23 @@ class _QuestionView extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Shown to the student once the lecturer reveals the quiz answer.
+class _RevealBanner extends StatelessWidget {
+  const _RevealBanner({required this.submittedOptionId, required this.correctOptionId});
+  final String? submittedOptionId;
+  final String? correctOptionId;
+
+  @override
+  Widget build(BuildContext context) {
+    final (kind, title, message) = submittedOptionId == null
+        ? (BannerKind.info, 'Answer revealed', "You didn't answer this one. The correct answer is marked below.")
+        : submittedOptionId == correctOptionId
+            ? (BannerKind.success, 'Correct!', 'Well done, you chose the right answer.')
+            : (BannerKind.error, 'Not quite', 'The correct answer is marked below.');
+    return InlineBanner(key: const ValueKey('reveal-banner'), kind: kind, title: title, message: message);
   }
 }
 
@@ -337,7 +366,8 @@ class _PulseTab extends StatelessWidget {
           ),
         const SizedBox(height: AppSpace.s12),
         const Text(
-          'Anonymous: your teacher only sees class totals. Tap the other option anytime to change it.',
+          'Anonymous: your teacher only sees class totals. Tap the other option anytime to change it. '
+          'It starts fresh on each new question.',
           style: AppText.caption,
           textAlign: TextAlign.center,
         ),

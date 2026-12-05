@@ -94,9 +94,9 @@ Keep the API secret private; it stays on the server.
 | `teachers/{uid}` | `name, email, role: "teacher", avatarUrl, createdAt` (uid = Firebase Auth user; same shape as the team's original backend) |
 | `presentations/{id}` | `lecturerId, title, slideCount, activeSessionId, createdAt, updatedAt` |
 | `slides/{id}` | `presentationId, lecturerId, order, type, question, imageUrl, options: [{ id, label, isCorrect }]` |
-| `sessions/{id}` | `presentationId, lecturerId, code, status, currentSlideId, showResultsToStudents, slides` (copy of the slides at start), `startedAt, endedAt` |
+| `sessions/{id}` | `presentationId, lecturerId, code, status, currentSlideId, showResultsToStudents, revealedSlideIds, slides` (copy of the slides at start), `startedAt, endedAt` |
 | `sessions/{id}/responses/{slideId}_{participantId}` | `slideId, optionId, participantId`: one answer per student per question |
-| `sessions/{id}/pulse/{participantId}` | `state: FOLLOWING \| LOST` |
+| `sessions/{id}/pulse/{round}_{participantId}` | `round, participantId, state: FOLLOWING \| LOST`. `round` is the slide on screen when the pulse was sent (`waiting` before the first slide), so the pulse starts fresh on each slide |
 | `sessionCodes/{code}` | `sessionId`: keeps codes unique among sessions that haven't ended |
 | `participants/{sha256(token)}` | `sessionId, participantId, joinedAt`: anonymous, no personal data |
 
@@ -216,7 +216,7 @@ Firebase Auth; the server only creates and reads the teacher profile.
 | `PATCH /presentations/:id/slides/reorder` | `{ slideIds: [...] }` | every slide exactly once |
 | `POST /sessions` | `{ presentationId }` | → `{ sessionId, code, status, resumed }` |
 | `GET /sessions/:id` | | lecturer state incl. `code`, `participants` |
-| `GET /sessions/:id/summary` | | per-question counts, %, % correct, pulse |
+| `GET /sessions/:id/summary` | | per-question counts, %, % correct and pulse; top-level `pulse` is the slide shown at the end |
 | `POST /join` | `{ code, participantToken? }` | no auth; → `{ participantToken, sessionId }`; 404 for invalid/ended codes |
 
 Errors always look like `{ "error": { "code": "VALIDATION_ERROR", "message": "...", "details": [...] } }`.
@@ -228,13 +228,13 @@ receives `{ ok: true, ... }` or `{ ok: false, error: { code, message } }`.
 
 | Direction | Event | Payload |
 |---|---|---|
-| lecturer → server | `session:start`, `slide:next`, `session:end` | none |
+| lecturer → server | `session:start`, `slide:next`, `slide:prev`, `answer:reveal`, `session:end` | none (`answer:reveal`: quiz slides only; shows students the correct answer and closes answering for that slide) |
 | lecturer → server | `slide:goto` / `results:toggle` | `{ slideId }` / `{ show }` |
 | student → server | `answer:submit` / `pulse:set` | `{ slideId, optionId }` / `{ state: FOLLOWING\|LOST }` |
-| server → room | `session:state` | `{ status, currentSlide, showResultsToStudents, totalSlides, presentationTitle, ... }` |
+| server → room | `session:state` | `{ status, currentSlide: { ..., revealed, correctOptionId? }, showResultsToStudents, totalSlides, presentationTitle, ... }` (`correctOptionId` only after a reveal; lecturers also get `isFirstSlide`, `isLastSlide`) |
 | server → room | `participants:count` | `{ count }` |
 | server → lecturer (+ students if results shown) | `results:update` | `{ slideId, counts: [{ optionId, count }], answered, participants }` |
-| server → lecturer | `pulse:update` | `{ following, lost, total }` |
+| server → lecturer | `pulse:update` | `{ following, lost, total }` for the slide on screen |
 | server → student | `me:state` | `{ answer, pulse }` (after reconnect) |
 | server → room | `session:ended` | `{ sessionId }` |
 

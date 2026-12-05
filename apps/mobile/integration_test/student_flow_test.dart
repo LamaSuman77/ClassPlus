@@ -179,5 +179,6 @@ void main() {
     expect(yes['label'], 'Yes');
     expect(yes['count'], 1);
     expect((summary.data!['pulse'] as Map)['lost'], 1);
+    expect((q1['pulse'] as Map)['lost'], 1); // the pulse is kept per question
   });
 }

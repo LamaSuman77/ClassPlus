@@ -36,7 +36,7 @@ class SessionEndedScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: AppSpace.s8),
                       const Text(
-                        'Your teacher ended the session. Your answers were anonymous and no account was created.',
+                        'Your teacher ended the session. Your answers were anonymous.',
                         textAlign: TextAlign.center,
                         style: AppText.bodySecondary,
                       ),

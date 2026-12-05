@@ -6,6 +6,7 @@ import { env } from '../config/env';
 import { corsOrigin } from '../app';
 import { AppError } from '../lib/errors';
 import { logger } from '../lib/logger';
+import { FieldValue } from 'firebase-admin/firestore';
 import { col, now, pulseOf, responsesOf } from '../lib/firebase';
 import { DocId } from '../lib/validate';
 import { verifyFirebaseToken } from '../middleware/auth';
@@ -13,10 +14,12 @@ import { hashToken } from '../lib/tokens';
 import {
   buildState,
   endSession,
+  isRevealed,
   loadSession,
   type LoadedSession,
   participantCount,
   pulseFor,
+  pulseRound,
   resultsFor,
 } from '../modules/sessions/session.service';
 import { setRealtime } from './registry';
@@ -81,8 +84,10 @@ export function attachRealtime(server: http.Server) {
 
   function schedulePulse(sessionId: string) {
     throttle.run(`pulse:${sessionId}`, async () => {
-      // Pulse totals are for the lecturer only.
-      io.to(lecturerRoom(sessionId)).emit('pulse:update', await pulseFor(sessionId));
+      const session = await loadSession(sessionId);
+      if (!session) return;
+      // Pulse totals are for the lecturer only, and only for the slide on screen.
+      io.to(lecturerRoom(sessionId)).emit('pulse:update', await pulseFor(sessionId, pulseRound(session)));
     });
   }
 
@@ -169,7 +174,16 @@ export function attachRealtime(server: http.Server) {
       }
       await broadcastState(sessionId);
       scheduleResults(sessionId);
+      schedulePulse(sessionId); // the first slide starts a new pulse round
     });
+
+    /** Shows another slide: new state for everyone, its results, and a fresh pulse round. */
+    async function moveTo(slideId: string) {
+      await col.sessions().doc(sessionId).update({ currentSlideId: slideId });
+      await broadcastState(sessionId);
+      scheduleResults(sessionId);
+      schedulePulse(sessionId);
+    }
 
     on('slide:next', 'lecturer', async () => {
       const session = await requireLive(sessionId);
@@ -177,9 +191,15 @@ export function attachRealtime(server: http.Server) {
       const index = slides.findIndex((s) => s.id === session.currentSlideId);
       const next = slides[index + 1];
       if (!next) throw new AppError(409, 'NO_MORE_SLIDES', 'This is the last slide');
-      await col.sessions().doc(sessionId).update({ currentSlideId: next.id });
-      await broadcastState(sessionId);
-      scheduleResults(sessionId);
+      await moveTo(next.id);
+    });
+
+    on('slide:prev', 'lecturer', async () => {
+      const session = await requireLive(sessionId);
+      const index = session.slides.findIndex((s) => s.id === session.currentSlideId);
+      const previous = index > 0 ? session.slides[index - 1] : undefined;
+      if (!previous) throw new AppError(409, 'NO_PREVIOUS_SLIDE', 'This is the first slide');
+      await moveTo(previous.id);
     });
 
     on('slide:goto', 'lecturer', async (payload) => {
@@ -188,9 +208,21 @@ export function attachRealtime(server: http.Server) {
       if (!session.slides.some((s) => s.id === slideId)) {
         throw new AppError(404, 'NOT_FOUND', 'Slide not found in this session');
       }
-      await col.sessions().doc(sessionId).update({ currentSlideId: slideId });
+      await moveTo(slideId);
+    });
+
+    /** Shows the correct answer of the current quiz slide to students and closes answering. */
+    on('answer:reveal', 'lecturer', async () => {
+      const session = await requireLive(sessionId);
+      const slide = session.slides.find((s) => s.id === session.currentSlideId);
+      if (!slide) throw new AppError(409, 'SESSION_NOT_LIVE', 'No question is showing');
+      if (slide.type !== 'QUIZ') throw new AppError(400, 'NOT_A_QUIZ', 'Only quiz questions have a correct answer');
+      if (!isRevealed(session, slide.id)) {
+        await col.sessions().doc(sessionId).update({ revealedSlideIds: FieldValue.arrayUnion(slide.id) });
+      }
       await broadcastState(sessionId);
       scheduleResults(sessionId);
+      return { slideId: slide.id };
     });
 
     on('results:toggle', 'lecturer', async (payload) => {
@@ -220,6 +252,9 @@ export function attachRealtime(server: http.Server) {
       if (session.currentSlideId !== slideId) {
         throw new AppError(409, 'SLIDE_CLOSED', 'This question is closed');
       }
+      if (isRevealed(session, slideId)) {
+        throw new AppError(409, 'SLIDE_CLOSED', 'The answer has been revealed, so this question is closed');
+      }
       const slide = session.slides.find((s) => s.id === slideId);
       if (!slide?.options.some((o) => o.id === optionId)) {
         throw new AppError(400, 'INVALID_OPTION', 'That option does not belong to this question');
@@ -236,10 +271,11 @@ export function attachRealtime(server: http.Server) {
       const session = await requireSession(sessionId);
       if (session.status === 'ENDED') throw new AppError(409, 'SESSION_ENDED', 'This session has ended');
       const participantId = socket.data.participantId!;
-      // Only the current state per student counts.
-      await pulseOf(sessionId).doc(participantId).set({ state, updatedAt: now() });
+      // One pulse per student per slide: the latest tap on the slide on screen counts.
+      const round = pulseRound(session);
+      await pulseOf(sessionId).doc(`${round}_${participantId}`).set({ round, participantId, state, updatedAt: now() });
       schedulePulse(sessionId);
-      return { state };
+      return { state, round };
     });
   });
 
@@ -256,12 +292,12 @@ export function attachRealtime(server: http.Server) {
       socket.emit('results:update', await resultsFor(session, session.currentSlideId));
     }
     if (role === 'lecturer') {
-      socket.emit('pulse:update', await pulseFor(sessionId));
+      socket.emit('pulse:update', await pulseFor(sessionId, pulseRound(session)));
     } else if (participantId) {
       // Let a reconnecting student restore their own selection and pulse.
       const [answerSnap, pulseSnap] = await Promise.all([
         session.currentSlideId ? responsesOf(sessionId).doc(`${session.currentSlideId}_${participantId}`).get() : null,
-        pulseOf(sessionId).doc(participantId).get(),
+        pulseOf(sessionId).doc(`${pulseRound(session)}_${participantId}`).get(),
       ]);
       const answer = answerSnap?.data();
       socket.emit('me:state', {

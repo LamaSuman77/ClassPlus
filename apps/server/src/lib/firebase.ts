@@ -66,7 +66,7 @@ export const col = {
 export const responsesOf = (sessionId: string) =>
   col.sessions().doc(sessionId).collection('responses') as FirebaseFirestore.CollectionReference<ResponseDoc>;
 
-/** sessions/{id}/pulse/{participantId}: each student's current pulse. */
+/** sessions/{id}/pulse/{round}_{participantId}: each student's pulse for one slide (see PulseDoc). */
 export const pulseOf = (sessionId: string) =>
   col.sessions().doc(sessionId).collection('pulse') as FirebaseFirestore.CollectionReference<PulseDoc>;
 
