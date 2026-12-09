@@ -43,13 +43,20 @@ final lecturerRoutes = <RouteBase>[
       SlideEditorScreen(
         presentationId: s.pathParameters['id']!,
         initialType: SlideType.parse(s.uri.queryParameters['type']),
+        autoPickImage: s.uri.queryParameters['pickImage'] == '1',
       ),
     ),
   ),
   GoRoute(
     path: '/lecturer/presentations/:id/slides/:slideId',
-    pageBuilder: (_, s) =>
-        appPage(s, SlideEditorScreen(presentationId: s.pathParameters['id']!, slideId: s.pathParameters['slideId'])),
+    pageBuilder: (_, s) => appPage(
+      s,
+      SlideEditorScreen(
+        presentationId: s.pathParameters['id']!,
+        slideId: s.pathParameters['slideId'],
+        autoPickImage: s.uri.queryParameters['pickImage'] == '1',
+      ),
+    ),
   ),
   GoRoute(
     path: '/lecturer/sessions/:id',

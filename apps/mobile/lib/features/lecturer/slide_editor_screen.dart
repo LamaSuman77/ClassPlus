@@ -27,11 +27,18 @@ class _OptionField {
 
 /// Create or edit a poll/quiz slide. Pops `true` after a successful save.
 class SlideEditorScreen extends ConsumerStatefulWidget {
-  const SlideEditorScreen({super.key, required this.presentationId, this.slideId, this.initialType = SlideType.poll});
+  const SlideEditorScreen({
+    super.key,
+    required this.presentationId,
+    this.slideId,
+    this.initialType = SlideType.poll,
+    this.autoPickImage = false,
+  });
 
   final String presentationId;
   final String? slideId;
   final SlideType initialType;
+  final bool autoPickImage;
 
   @override
   ConsumerState<SlideEditorScreen> createState() => _SlideEditorScreenState();
@@ -42,6 +49,7 @@ class _SlideEditorScreenState extends ConsumerState<SlideEditorScreen> {
   late SlideType _type = widget.initialType;
   final List<_OptionField> _options = [];
   bool _loaded = false;
+  bool _autoPicked = false;
   bool _saving = false;
   bool _submitted = false;
   String? _serverError;
@@ -60,6 +68,12 @@ class _SlideEditorScreenState extends ConsumerState<SlideEditorScreen> {
     if (_isNew) {
       _options.addAll([_OptionField(), _OptionField()]);
       _loaded = true;
+      if (widget.autoPickImage) {
+        _autoPicked = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _changeImage();
+        });
+      }
     }
   }
 
@@ -84,6 +98,12 @@ class _SlideEditorScreenState extends ConsumerState<SlideEditorScreen> {
     _imageUrl = s.imageUrl;
     _options.addAll([for (final o in s.options) _OptionField(id: o.id, label: o.label, isCorrect: o.isCorrect)]);
     _loaded = true;
+    if (widget.autoPickImage && !_autoPicked) {
+      _autoPicked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _changeImage();
+      });
+    }
   }
 
   // ---- validation (mirrors the server rules) ----

@@ -1,3 +1,4 @@
+import 'package:classpluse/core/api/api_client.dart';
 import 'package:classpluse/core/auth/auth_gateway.dart';
 import 'package:classpluse/core/models.dart';
 import 'package:classpluse/core/providers.dart';
@@ -7,15 +8,32 @@ import 'package:classpluse/features/auth/signup_screen.dart';
 import 'package:classpluse/features/lecturer/history_screen.dart';
 import 'package:classpluse/features/lecturer/home_screen.dart';
 import 'package:classpluse/features/lecturer/insights_screen.dart';
+import 'package:classpluse/features/lecturer/lecturer_repository.dart';
+import 'package:classpluse/features/lecturer/lecturer_shell.dart';
 import 'package:classpluse/features/lecturer/presentations_controller.dart';
 import 'package:classpluse/features/lecturer/profile_screen.dart';
 import 'package:classpluse/features/student/student_signup_screen.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_auth_gateway.dart';
+
+class _FakeLecturerRepository extends LecturerRepository {
+  _FakeLecturerRepository() : super(ApiClient(token: () async => 't', dio: Dio()));
+
+  @override
+  Future<Presentation> getPresentation(String id) async => const Presentation(
+        id: 'p1',
+        title: 'POP Lecture 4: Loops',
+        slides: [
+          Slide(id: 's1', order: 0, type: SlideType.poll, question: 'Existing poll', options: []),
+        ],
+      );
+}
 
 class _TeacherAuthController extends AuthController {
   @override
@@ -135,5 +153,72 @@ void main() {
       final googleY = tester.getTopLeft(find.byKey(googleKey)).dy;
       expect(googleY, greaterThan(submitY));
     }
+  });
+
+  testWidgets('Teacher Add button is enlarged, themed, and merges add slides & images', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    String? pushedRoute;
+    final router = GoRouter(
+      initialLocation: '/lecturer',
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (_, _, shell) => LecturerShell(shell: shell),
+          branches: [
+            StatefulShellBranch(routes: [GoRoute(path: '/lecturer', builder: (_, _) => const Scaffold(body: Text('HomeTab')))]),
+            StatefulShellBranch(routes: [GoRoute(path: '/lecturer/insights', builder: (_, _) => const Scaffold())]),
+            StatefulShellBranch(routes: [GoRoute(path: '/lecturer/history', builder: (_, _) => const Scaffold())]),
+            StatefulShellBranch(routes: [GoRoute(path: '/lecturer/profile', builder: (_, _) => const Scaffold())]),
+          ],
+        ),
+        GoRoute(
+          path: '/lecturer/presentations/:id/slides/new',
+          builder: (_, s) {
+            pushedRoute = s.uri.toString();
+            return const Scaffold(body: Text('NewSlideEditor'));
+          },
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        authGatewayProvider.overrideWithValue(FakeAuthGateway(user: const AuthUser(uid: 't1'))),
+        authControllerProvider.overrideWith(_TeacherAuthController.new),
+        presentationsProvider.overrideWith(_FakePresentationsController.new),
+        lecturerRepositoryProvider.overrideWithValue(_FakeLecturerRepository()),
+      ],
+      child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+
+    final addSize = tester.getSize(find.byKey(const ValueKey('tab-add')));
+    expect(addSize.height, greaterThanOrEqualTo(64));
+
+    await tester.tap(find.byKey(const ValueKey('tab-add')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('add-create-presentation')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add-slides-images')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add-upload-images')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('add-slides-images')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('add-new-poll-slide')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add-new-quiz-slide')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add-new-image-slide')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add-existing-slide-s1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('add-new-poll-slide')));
+    await tester.pumpAndSettle();
+
+    expect(pushedRoute, '/lecturer/presentations/p1/slides/new?type=POLL');
+    expect(find.text('NewSlideEditor'), findsOneWidget);
   });
 }

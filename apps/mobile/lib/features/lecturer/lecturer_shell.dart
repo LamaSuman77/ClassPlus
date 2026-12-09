@@ -14,81 +14,186 @@ class LecturerShell extends ConsumerWidget {
 
   static const _branchToNav = [0, 1, 3, 4];
 
+  void _onSelect(BuildContext context, WidgetRef ref, int i) {
+    switch (i) {
+      case 0:
+        shell.goBranch(0, initialLocation: shell.currentIndex == 0);
+      case 1:
+        ref.invalidate(insightsProvider);
+        shell.goBranch(1, initialLocation: shell.currentIndex == 1);
+      case 2:
+        showAddActionSheet(context, ref);
+      case 3:
+        ref.invalidate(insightsProvider);
+        shell.goBranch(2, initialLocation: shell.currentIndex == 2);
+      case 4:
+        shell.goBranch(3, initialLocation: shell.currentIndex == 3);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final navIndex = _branchToNav[shell.currentIndex.clamp(0, _branchToNav.length - 1)];
     return Scaffold(
       body: shell,
       bottomNavigationBar: DecoratedBox(
+        key: const ValueKey('lecturer-tabs'),
         decoration: const BoxDecoration(
+          color: AppColors.surface,
           border: Border(top: BorderSide(color: AppColors.border)),
         ),
-        child: NavigationBarTheme(
-          data: NavigationBarThemeData(
-            height: 64,
-            backgroundColor: AppColors.surface,
-            surfaceTintColor: Colors.transparent,
-            indicatorColor: AppColors.brandTint,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            labelTextStyle: WidgetStateProperty.resolveWith(
-              (s) => AppText.caption.copyWith(
-                color: s.contains(WidgetState.selected) ? AppColors.brand : AppColors.textSecondary,
-                fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-            iconTheme: WidgetStateProperty.resolveWith(
-              (s) => IconThemeData(color: s.contains(WidgetState.selected) ? AppColors.brand : AppColors.textSecondary),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 74,
+            child: Row(
+              children: [
+                _NavTabItem(
+                  itemKey: const ValueKey('tab-home'),
+                  icon: Icons.home_outlined,
+                  selectedIcon: Icons.home_rounded,
+                  label: 'Home',
+                  selected: navIndex == 0,
+                  onTap: () => _onSelect(context, ref, 0),
+                ),
+                _NavTabItem(
+                  itemKey: const ValueKey('tab-insights'),
+                  icon: Icons.bar_chart_outlined,
+                  selectedIcon: Icons.bar_chart_rounded,
+                  label: 'Insights',
+                  selected: navIndex == 1,
+                  onTap: () => _onSelect(context, ref, 1),
+                ),
+                _CenterAddButton(
+                  onTap: () => _onSelect(context, ref, 2),
+                ),
+                _NavTabItem(
+                  itemKey: const ValueKey('tab-history'),
+                  icon: Icons.history_outlined,
+                  selectedIcon: Icons.history_rounded,
+                  label: 'History',
+                  selected: navIndex == 3,
+                  onTap: () => _onSelect(context, ref, 3),
+                ),
+                _NavTabItem(
+                  itemKey: const ValueKey('tab-profile'),
+                  icon: Icons.person_outline_rounded,
+                  selectedIcon: Icons.person_rounded,
+                  label: 'Profile',
+                  selected: navIndex == 4,
+                  onTap: () => _onSelect(context, ref, 4),
+                ),
+              ],
             ),
           ),
-          child: NavigationBar(
-            key: const ValueKey('lecturer-tabs'),
-            selectedIndex: navIndex,
-            onDestinationSelected: (i) {
-              switch (i) {
-                case 0:
-                  shell.goBranch(0, initialLocation: shell.currentIndex == 0);
-                case 1:
-                  ref.invalidate(insightsProvider);
-                  shell.goBranch(1, initialLocation: shell.currentIndex == 1);
-                case 2:
-                  showAddActionSheet(context, ref);
-                case 3:
-                  ref.invalidate(insightsProvider);
-                  shell.goBranch(2, initialLocation: shell.currentIndex == 2);
-                case 4:
-                  shell.goBranch(3, initialLocation: shell.currentIndex == 3);
-              }
-            },
-            destinations: const [
-              NavigationDestination(
-                key: ValueKey('tab-home'),
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded),
-                label: 'Home',
+        ),
+      ),
+    );
+  }
+}
+
+class _NavTabItem extends StatelessWidget {
+  const _NavTabItem({
+    required this.itemKey,
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Key itemKey;
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? AppColors.brand : AppColors.textSecondary;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: InkWell(
+          key: itemKey,
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.brandTint : Colors.transparent,
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                ),
+                child: Icon(selected ? selectedIcon : icon, color: color, size: 24),
               ),
-              NavigationDestination(
-                key: ValueKey('tab-insights'),
-                icon: Icon(Icons.bar_chart_outlined),
-                selectedIcon: Icon(Icons.bar_chart_rounded),
-                label: 'Insights',
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.caption.copyWith(
+                  color: color,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
               ),
-              NavigationDestination(
-                key: ValueKey('tab-add'),
-                icon: Icon(Icons.add_circle_outline_rounded),
-                selectedIcon: Icon(Icons.add_circle_rounded),
-                label: 'Add',
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CenterAddButton extends StatelessWidget {
+  const _CenterAddButton({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Semantics(
+        button: true,
+        label: 'Add',
+        child: InkWell(
+          key: const ValueKey('tab-add'),
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 52,
+                height: 44,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [AppColors.brand, AppColors.brandPressed],
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.brand.withValues(alpha: 0.30),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
               ),
-              NavigationDestination(
-                key: ValueKey('tab-history'),
-                icon: Icon(Icons.history_outlined),
-                selectedIcon: Icon(Icons.history_rounded),
-                label: 'History',
-              ),
-              NavigationDestination(
-                key: ValueKey('tab-profile'),
-                icon: Icon(Icons.person_outline_rounded),
-                selectedIcon: Icon(Icons.person_rounded),
-                label: 'Profile',
+              const SizedBox(height: 2),
+              Text(
+                'Add',
+                maxLines: 1,
+                style: AppText.caption.copyWith(
+                  color: AppColors.brand,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
           ),
