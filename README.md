@@ -252,4 +252,4 @@ receives `{ ok: true, ... }` or `{ ok: false, error: { code, message } }`.
 
   You can immediately log in as Main Admin (admin@classpluse.app / Admin123!), Teacher (demo@classpluse.app / Password123!
 
-https://github.com/LamaSuman77/ClassPlus/releases/download/v1.0.0/app-release.apk
+https://github.com/LamaSuman77/ClassPlus/releases/download/v1.0.0/Classpluse.apk
