@@ -142,6 +142,7 @@ Future<void> _addSlidesAndImages(BuildContext context, WidgetRef ref) async {
   }
   if (!context.mounted) return;
 
+  final atLimit = detail.slides.length >= maxSlidesPerPresentation;
   Slide? selectedSlide;
   final choice = await showModalBottomSheet<_SlideImageChoice>(
     context: context,
@@ -161,7 +162,10 @@ Future<void> _addSlidesAndImages(BuildContext context, WidgetRef ref) async {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(detail.title, style: AppText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        const Text('Add a new slide or upload a slide image', style: AppText.caption),
+                        Text(
+                          '${detail.slides.length}/$maxSlidesPerPresentation slides · Add slides or upload images',
+                          style: AppText.caption,
+                        ),
                       ],
                     ),
                   ),
@@ -174,24 +178,42 @@ Future<void> _addSlidesAndImages(BuildContext context, WidgetRef ref) async {
             ),
             ListTile(
               key: const ValueKey('add-new-poll-slide'),
+              enabled: !atLimit,
               leading: const Icon(Icons.poll_outlined, color: AppColors.brand),
-              title: const Text('Add Poll slide', style: AppText.bodyStrong),
-              subtitle: const Text('Collect live votes with optional slide image', style: AppText.caption),
-              onTap: () => Navigator.pop(ctx, _SlideImageChoice.newPoll),
+              title: const Text('Add Poll slides', style: AppText.bodyStrong),
+              subtitle: Text(
+                atLimit
+                    ? 'Limit of $maxSlidesPerPresentation slides reached'
+                    : 'Add one or more polls with optional slide images',
+                style: AppText.caption,
+              ),
+              onTap: atLimit ? null : () => Navigator.pop(ctx, _SlideImageChoice.newPoll),
             ),
             ListTile(
               key: const ValueKey('add-new-quiz-slide'),
+              enabled: !atLimit,
               leading: const Icon(Icons.quiz_outlined, color: AppColors.brand),
-              title: const Text('Add Quiz slide', style: AppText.bodyStrong),
-              subtitle: const Text('Question with right answer & optional image', style: AppText.caption),
-              onTap: () => Navigator.pop(ctx, _SlideImageChoice.newQuiz),
+              title: const Text('Add Quiz slides', style: AppText.bodyStrong),
+              subtitle: Text(
+                atLimit
+                    ? 'Limit of $maxSlidesPerPresentation slides reached'
+                    : 'Add one or more quiz questions & optional images',
+                style: AppText.caption,
+              ),
+              onTap: atLimit ? null : () => Navigator.pop(ctx, _SlideImageChoice.newQuiz),
             ),
             ListTile(
               key: const ValueKey('add-new-image-slide'),
+              enabled: !atLimit,
               leading: const Icon(Icons.add_photo_alternate_outlined, color: AppColors.brand),
               title: const Text('New slide with image', style: AppText.bodyStrong),
-              subtitle: const Text('Pick & upload an image for a new slide', style: AppText.caption),
-              onTap: () => Navigator.pop(ctx, _SlideImageChoice.newWithImage),
+              subtitle: Text(
+                atLimit
+                    ? 'Limit of $maxSlidesPerPresentation slides reached'
+                    : 'Pick & upload an image for a new slide',
+                style: AppText.caption,
+              ),
+              onTap: atLimit ? null : () => Navigator.pop(ctx, _SlideImageChoice.newWithImage),
             ),
             if (detail.slides.isNotEmpty) ...[
               const Divider(height: AppSpace.s24),

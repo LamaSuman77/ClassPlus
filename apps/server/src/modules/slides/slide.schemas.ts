@@ -4,6 +4,7 @@ import { DocId } from '../../lib/validate';
 
 export const MIN_OPTIONS = 2;
 export const MAX_OPTIONS = 6;
+export const MAX_SLIDES_PER_PRESENTATION = 50;
 
 export const SlideTypeSchema = z.enum(['POLL', 'QUIZ']);
 export type SlideTypeInput = z.infer<typeof SlideTypeSchema>;
@@ -59,6 +60,13 @@ export const CreateSlideBody = z
       ctx.addIssue({ code: 'custom', path: issue.path.split('.'), message: issue.message });
     }
   });
+
+export const CreateSlidesBatchBody = z.object({
+  slides: z
+    .array(CreateSlideBody)
+    .min(1, 'At least one slide is required')
+    .max(MAX_SLIDES_PER_PRESENTATION, `A presentation can have at most ${MAX_SLIDES_PER_PRESENTATION} slides`),
+});
 
 export const UpdateSlideBody = z
   .object({

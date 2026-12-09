@@ -33,6 +33,11 @@ class _BuilderScreenState extends ConsumerState<BuilderScreen> {
   String get _id => widget.presentationId;
 
   Future<void> _addSlide() async {
+    final p = ref.read(presentationProvider(_id)).value;
+    if (p != null && p.slides.length >= maxSlidesPerPresentation) {
+      showInfo(context, 'A presentation can have at most $maxSlidesPerPresentation slides.');
+      return;
+    }
     final type = await showModalBottomSheet<SlideType>(
       context: context,
       showDragHandle: true,
@@ -127,7 +132,7 @@ class _BuilderScreenState extends ConsumerState<BuilderScreen> {
           children: [
             ScreenHeader(
               title: p?.title ?? 'Presentation',
-              subtitle: p == null ? null : '${plural(p.slides.length, 'slide')} · Draft',
+              subtitle: p == null ? null : '${p.slides.length}/$maxSlidesPerPresentation slides · Draft',
               onLeading: () => context.pop(),
               trailing: p == null
                   ? null
@@ -209,7 +214,21 @@ class _BuilderScreenState extends ConsumerState<BuilderScreen> {
       child: ReorderableListView.builder(
         padding: const EdgeInsets.fromLTRB(AppSpace.s16, 0, AppSpace.s16, 96),
         buildDefaultDragHandles: false,
-        header: const Padding(padding: EdgeInsets.only(bottom: AppSpace.s12), child: SectionLabel('Slides')),
+        header: Padding(
+          padding: const EdgeInsets.only(bottom: AppSpace.s12),
+          child: Row(
+            children: [
+              Expanded(child: SectionLabel('Slides (${p.slides.length}/$maxSlidesPerPresentation)')),
+              TextButton.icon(
+                key: const ValueKey('slides-header-add'),
+                onPressed: p.slides.length >= maxSlidesPerPresentation ? null : _addSlide,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add slides'),
+                style: TextButton.styleFrom(foregroundColor: AppColors.brand, textStyle: AppText.label),
+              ),
+            ],
+          ),
+        ),
         itemCount: p.slides.length,
         onReorderItem: (a, b) => _guard(() => ref.read(presentationProvider(_id).notifier).reorder(a, b)),
         itemBuilder: (context, i) {

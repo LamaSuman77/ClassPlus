@@ -71,6 +71,40 @@ describe('POST /presentations/:id/slides', () => {
     const slide = await addSlide(token, presentationId, { ...pollSlide, imageUrl: slideImage(lecturerId) });
     expect(slide.imageUrl).toBe(slideImage(lecturerId));
   });
+
+  it('creates multiple slides via batch and enforces the 50-slide limit', async () => {
+    const { token, presentationId } = await setup();
+    const batch = Array.from({ length: 49 }, (_, i) => ({
+      ...pollSlide,
+      question: `Question ${i + 1}`,
+    }));
+    const batchRes = await request(app)
+      .post(`/api/v1/presentations/${presentationId}/slides/batch`)
+      .set(auth(token))
+      .send({ slides: batch })
+      .expect(201);
+    expect(batchRes.body.slides).toHaveLength(49);
+    expect(batchRes.body.slides[48].order).toBe(48);
+
+    // Adding 2 more exceeds 50 and must fail cleanly without partial writes.
+    await request(app)
+      .post(`/api/v1/presentations/${presentationId}/slides/batch`)
+      .set(auth(token))
+      .send({ slides: [pollSlide, quizSlide] })
+      .expect(400);
+
+    // Adding the 50th slide succeeds.
+    const fiftieth = await addSlide(token, presentationId, quizSlide);
+    expect(fiftieth.order).toBe(49);
+
+    // 51st slide is rejected.
+    const overRes = await request(app)
+      .post(`/api/v1/presentations/${presentationId}/slides`)
+      .set(auth(token))
+      .send(pollSlide)
+      .expect(400);
+    expect(overRes.body.error.message).toContain('50 slides');
+  });
 });
 
 describe('PATCH /slides/:id', () => {

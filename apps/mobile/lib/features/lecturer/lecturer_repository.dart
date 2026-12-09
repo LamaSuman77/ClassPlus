@@ -6,6 +6,8 @@ import '../../core/providers.dart';
 
 final lecturerRepositoryProvider = Provider<LecturerRepository>((ref) => LecturerRepository(ref.watch(apiClientProvider)));
 
+const maxSlidesPerPresentation = 50;
+
 /// Draft of a slide sent to the server; options may carry an id to keep it.
 class SlideDraft {
   SlideDraft({required this.type, required this.question, required this.options, this.imageUrl});
@@ -52,6 +54,15 @@ class LecturerRepository {
 
   Future<Slide> createSlide(String presentationId, SlideDraft draft) async =>
       Slide.fromJson(await _api.post<Map<String, dynamic>>('/presentations/$presentationId/slides', draft.toJson()));
+
+  Future<List<Slide>> createSlidesBatch(String presentationId, List<SlideDraft> drafts) async {
+    if (drafts.length == 1) return [await createSlide(presentationId, drafts.first)];
+    final res = await _api.post<Map<String, dynamic>>(
+      '/presentations/$presentationId/slides/batch',
+      {'slides': [for (final d in drafts) d.toJson()]},
+    );
+    return [for (final s in res['slides'] as List) Slide.fromJson(s as Map<String, dynamic>)];
+  }
 
   Future<Slide> updateSlide(String slideId, SlideDraft draft) async =>
       Slide.fromJson(await _api.patch<Map<String, dynamic>>('/slides/$slideId', draft.toJson()));

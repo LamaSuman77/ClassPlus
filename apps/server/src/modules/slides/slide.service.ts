@@ -10,7 +10,12 @@ import {
   slidesOf,
   type WithId,
 } from '../presentations/presentation.service';
-import { type CreateSlideBody, slideRuleIssues, type UpdateSlideBody } from './slide.schemas';
+import {
+  type CreateSlideBody,
+  MAX_SLIDES_PER_PRESENTATION,
+  slideRuleIssues,
+  type UpdateSlideBody,
+} from './slide.schemas';
 
 type CreateInput = z.infer<typeof CreateSlideBody>;
 type UpdateInput = z.infer<typeof UpdateSlideBody>;
@@ -25,6 +30,27 @@ async function getOwnedSlide(lecturerId: string, slideId: string): Promise<WithI
   return { ...data, id: snap.id };
 }
 
+function buildSlideDoc(
+  lecturerId: string,
+  presentationId: string,
+  order: number,
+  input: CreateInput,
+  imageUrl: string | null,
+  at: FirebaseFirestore.Timestamp,
+): SlideDoc {
+  return {
+    presentationId,
+    lecturerId,
+    order,
+    type: input.type,
+    question: input.question,
+    imageUrl,
+    options: input.options.map((o) => ({ id: newId(), label: o.label, isCorrect: o.isCorrect })),
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+
 export async function createSlide(lecturerId: string, presentationId: string, input: CreateInput) {
   assertNoActiveSession(await getOwnedPresentation(lecturerId, presentationId));
   const imageUrl = input.imageUrl ? await verifyUploadedImage(input.imageUrl, 'slide', lecturerId) : null;
@@ -33,22 +59,43 @@ export async function createSlide(lecturerId: string, presentationId: string, in
     // Re-checked inside the transaction so a session started meanwhile still blocks the edit.
     const presentation = await getOwnedPresentation(lecturerId, presentationId, tx);
     assertNoActiveSession(presentation);
+    if (presentation.slideCount >= MAX_SLIDES_PER_PRESENTATION) {
+      throw new AppError(400, 'VALIDATION_ERROR', `A presentation can have at most ${MAX_SLIDES_PER_PRESENTATION} slides`);
+    }
     const at = now();
     const ref = col.slides().doc();
-    const slide: SlideDoc = {
-      presentationId,
-      lecturerId,
-      order: presentation.slideCount,
-      type: input.type,
-      question: input.question,
-      imageUrl,
-      options: input.options.map((o) => ({ id: newId(), label: o.label, isCorrect: o.isCorrect })),
-      createdAt: at,
-      updatedAt: at,
-    };
+    const slide = buildSlideDoc(lecturerId, presentationId, presentation.slideCount, input, imageUrl, at);
     tx.create(ref, slide);
     tx.update(col.presentations().doc(presentationId), { slideCount: presentation.slideCount + 1, updatedAt: at });
     return publicSlide({ ...slide, id: ref.id });
+  });
+}
+
+export async function createSlidesBatch(lecturerId: string, presentationId: string, inputs: CreateInput[]) {
+  assertNoActiveSession(await getOwnedPresentation(lecturerId, presentationId));
+  const imageUrls = await Promise.all(
+    inputs.map((input) => (input.imageUrl ? verifyUploadedImage(input.imageUrl, 'slide', lecturerId) : Promise.resolve(null))),
+  );
+
+  return db.runTransaction(async (tx) => {
+    const presentation = await getOwnedPresentation(lecturerId, presentationId, tx);
+    assertNoActiveSession(presentation);
+    if (presentation.slideCount + inputs.length > MAX_SLIDES_PER_PRESENTATION) {
+      throw new AppError(400, 'VALIDATION_ERROR', `A presentation can have at most ${MAX_SLIDES_PER_PRESENTATION} slides`);
+    }
+    const at = now();
+    const created: Array<WithId<SlideDoc>> = [];
+    inputs.forEach((input, i) => {
+      const ref = col.slides().doc();
+      const slide = buildSlideDoc(lecturerId, presentationId, presentation.slideCount + i, input, imageUrls[i] ?? null, at);
+      tx.create(ref, slide);
+      created.push({ ...slide, id: ref.id });
+    });
+    tx.update(col.presentations().doc(presentationId), {
+      slideCount: presentation.slideCount + inputs.length,
+      updatedAt: at,
+    });
+    return created.map(publicSlide);
   });
 }
 

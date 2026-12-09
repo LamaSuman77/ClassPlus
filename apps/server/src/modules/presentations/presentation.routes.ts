@@ -6,8 +6,8 @@ import { col, db, deleteQuery, iso, now } from '../../lib/firebase';
 import type { PresentationDoc } from '../../lib/models';
 import { IdParam, parse } from '../../lib/validate';
 import { lecturerIdOf, requireLecturer } from '../../middleware/auth';
-import { createSlide, reorderSlides } from '../slides/slide.service';
-import { CreateSlideBody, ReorderBody } from '../slides/slide.schemas';
+import { createSlide, createSlidesBatch, reorderSlides } from '../slides/slide.service';
+import { CreateSlideBody, CreateSlidesBatchBody, ReorderBody } from '../slides/slide.schemas';
 import { assertNoActiveSession, getOwnedPresentation, presentationDetail, slidesOf } from './presentation.service';
 
 const Title = z.string().trim().min(1, 'Title is required').max(150);
@@ -88,6 +88,12 @@ presentationsRouter.post('/:id/slides', async (req, res) => {
   const { id } = parse(IdParam, req.params);
   const body = parse(CreateSlideBody, req.body);
   res.status(201).json(await createSlide(lecturerIdOf(req), id, body));
+});
+
+presentationsRouter.post('/:id/slides/batch', async (req, res) => {
+  const { id } = parse(IdParam, req.params);
+  const body = parse(CreateSlidesBatchBody, req.body);
+  res.status(201).json({ slides: await createSlidesBatch(lecturerIdOf(req), id, body.slides) });
 });
 
 presentationsRouter.patch('/:id/slides/reorder', async (req, res) => {
