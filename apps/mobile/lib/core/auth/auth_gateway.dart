@@ -24,6 +24,10 @@ abstract class AuthGateway {
 
   Future<AuthUser> signInWithGoogle();
 
+  bool get hasPasswordProvider;
+
+  Future<void> changePassword({required String currentPassword, required String newPassword});
+
   /// A valid ID token for our server (refreshed automatically when close to expiry), or null
   /// when nobody is signed in.
   Future<String?> idToken({bool forceRefresh = false});

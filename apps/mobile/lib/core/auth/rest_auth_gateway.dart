@@ -35,6 +35,19 @@ class RestAuthGateway implements AuthGateway {
   Future<AuthUser> signInWithGoogle() =>
       throw ApiException('AUTH_FAILED', 'Google sign-in is only supported with FirebaseAuthGateway.');
 
+  @override
+  bool get hasPasswordProvider => _user != null;
+
+  @override
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    if (_idToken == null) throw ApiException('AUTH_FAILED', 'Sign in again to change your password.');
+    await _post(_url('identitytoolkit.googleapis.com', 'v1/accounts:update'), {
+      'idToken': _idToken,
+      'password': newPassword,
+      'returnSecureToken': true,
+    });
+  }
+
   Future<AuthUser> _account(String op, String email, String password) async {
     final data = await _post(
       _url('identitytoolkit.googleapis.com', 'v1/$op'),

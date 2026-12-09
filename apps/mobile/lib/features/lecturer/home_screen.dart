@@ -15,13 +15,21 @@ import '../../widgets/skeleton_loader.dart';
 import '../auth/auth_controller.dart';
 import 'dialogs.dart';
 import 'format.dart';
+import 'insights_screen.dart';
 import 'presentations_controller.dart';
 
-/// Lecturer home: greeting, Quick Start, and the presentation list (loading / empty / error).
-class LecturerHomeScreen extends ConsumerWidget {
+/// Lecturer home: greeting + profile picture, Quick Start, Weekly/Monthly Overview, and presentations.
+class LecturerHomeScreen extends ConsumerStatefulWidget {
   const LecturerHomeScreen({super.key});
 
-  Future<void> _create(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<LecturerHomeScreen> createState() => _LecturerHomeScreenState();
+}
+
+class _LecturerHomeScreenState extends ConsumerState<LecturerHomeScreen> {
+  bool _monthly = false;
+
+  Future<void> _create() async {
     final title = await showTextInputDialog(
       context,
       title: 'New presentation',
@@ -29,24 +37,28 @@ class LecturerHomeScreen extends ConsumerWidget {
       hint: 'e.g. POP Lecture 4: Loops',
       confirmLabel: 'Create',
     );
-    if (title == null || !context.mounted) return;
+    if (title == null || !mounted) return;
     try {
       final p = await ref.read(presentationsProvider.notifier).create(title);
-      if (context.mounted) context.push('/lecturer/presentations/${p.id}');
+      if (mounted) context.push('/lecturer/presentations/${p.id}');
     } on ApiException catch (e) {
-      if (context.mounted) showError(context, e.message);
+      if (mounted) showError(context, e.message);
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final lecturer = ref.watch(authControllerProvider).lecturer;
     final presentations = ref.watch(presentationsProvider);
+    final insightsAsync = ref.watch(insightsProvider);
 
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: () => ref.read(presentationsProvider.notifier).refresh(),
+          onRefresh: () async {
+            ref.invalidate(insightsProvider);
+            await ref.read(presentationsProvider.notifier).refresh();
+          },
           child: ListView(
             padding: const EdgeInsets.all(AppSpace.s16),
             children: [
@@ -88,10 +100,16 @@ class LecturerHomeScreen extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: AppSpace.s20),
-              _QuickStart(onTap: () => _create(context, ref)),
+              _QuickStart(onTap: _create),
+              const SizedBox(height: AppSpace.s20),
+              _PeriodOverview(
+                monthly: _monthly,
+                onChanged: (v) => setState(() => _monthly = v),
+                insights: insightsAsync,
+              ),
               const SizedBox(height: AppSpace.s24),
               ...switch (presentations) {
-                AsyncData(:final value) => _list(context, ref, value),
+                AsyncData(:final value) => _list(context, value),
                 AsyncError(:final error) => [
                     InlineBanner(
                       kind: error is ApiException && error.isNetwork ? BannerKind.offline : BannerKind.error,
@@ -116,7 +134,7 @@ class LecturerHomeScreen extends ConsumerWidget {
     );
   }
 
-  List<Widget> _list(BuildContext context, WidgetRef ref, List<PresentationSummary> items) {
+  List<Widget> _list(BuildContext context, List<PresentationSummary> items) {
     if (items.isEmpty) {
       return [
         EmptyState(
@@ -124,7 +142,7 @@ class LecturerHomeScreen extends ConsumerWidget {
           title: 'No presentations yet',
           message: 'Create your first interactive lesson and bring your classroom to life.',
           actionLabel: 'Create presentation',
-          onAction: () => _create(context, ref),
+          onAction: _create,
         ),
       ];
     }
@@ -142,6 +160,80 @@ class LecturerHomeScreen extends ConsumerWidget {
         const SizedBox(height: AppSpace.s12),
       ],
     ];
+  }
+}
+
+class _PeriodOverview extends StatelessWidget {
+  const _PeriodOverview({required this.monthly, required this.onChanged, required this.insights});
+
+  final bool monthly;
+  final ValueChanged<bool> onChanged;
+  final AsyncValue<Insights> insights;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = insights.value;
+    final window = data == null ? null : (monthly ? data.monthlyOverview : data.weeklyOverview);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(monthly ? 'Monthly Overview' : 'Weekly Overview', style: AppText.titleSmall),
+                    Text(monthly ? 'Last 30 days' : 'Last 7 days', style: AppText.caption),
+                  ],
+                ),
+              ),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment<bool>(value: false, label: Text('Weekly', key: ValueKey('overview-weekly'))),
+                  ButtonSegment<bool>(value: true, label: Text('Monthly', key: ValueKey('overview-monthly'))),
+                ],
+                selected: {monthly},
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  textStyle: WidgetStatePropertyAll(AppText.caption.copyWith(fontWeight: FontWeight.w600)),
+                ),
+                onSelectionChanged: (s) => onChanged(s.first),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.s16),
+          Row(
+            children: [
+              _OverviewMetric(label: 'Sessions', value: window == null ? '—' : '${window.sessions}'),
+              _OverviewMetric(label: 'Participants', value: window == null ? '—' : '${window.participants}'),
+              _OverviewMetric(label: 'Responses', value: window == null ? '—' : '${window.responses}'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OverviewMetric extends StatelessWidget {
+  const _OverviewMetric({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value, style: AppText.titleLarge.copyWith(color: AppColors.brand)),
+          Text(label, style: AppText.caption),
+        ],
+      ),
+    );
   }
 }
 

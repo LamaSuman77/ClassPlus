@@ -268,3 +268,4 @@ class _FavoritesTab extends StatelessWidget {
     );
   }
 }
+

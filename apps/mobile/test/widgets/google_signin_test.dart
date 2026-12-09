@@ -75,7 +75,9 @@ void main() {
   testWidgets('Signup screen signs up with Google and navigates to lecturer dashboard', (tester) async {
     final gateway = _GoogleTestGateway();
     await tester.pumpWidget(await _buildApp(screen: const SignupScreen(), gateway: gateway));
-    await tester.tap(find.byKey(const ValueKey('signup-google')));
+    final googleBtn = find.byKey(const ValueKey('signup-google'));
+    await tester.scrollUntilVisible(googleBtn, 150, scrollable: find.byType(Scrollable).first);
+    await tester.tap(googleBtn);
     await tester.pumpAndSettle();
 
     expect(gateway.googleCalls, 1);

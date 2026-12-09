@@ -230,6 +230,18 @@ class AuthController extends Notifier<AuthState> {
     await _save(Lecturer.fromJson(res['lecturer'] as Map<String, dynamic>));
   }
 
+  /// Updates the teacher's full name on the server and caches it locally.
+  Future<void> updateName(String name) async {
+    if (!state.isTeacher) return;
+    final res = await _api.patch<Map<String, dynamic>>('/auth/me', {'name': name.trim()});
+    await _save(Lecturer.fromJson(res['lecturer'] as Map<String, dynamic>));
+  }
+
+  bool get canChangePassword => _gateway.hasPasswordProvider;
+
+  Future<void> changePassword({required String currentPassword, required String newPassword}) =>
+      _gateway.changePassword(currentPassword: currentPassword, newPassword: newPassword);
+
   Future<void> logout({bool expired = false}) async {
     await _gateway.signOut();
     await ref.read(localStoreProvider).clearLecturer();

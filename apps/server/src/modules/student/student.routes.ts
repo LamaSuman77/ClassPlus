@@ -202,3 +202,4 @@ studentRouter.delete('/favorites/:slideId', async (req, res) => {
   await studentFavoritesOf(sid).doc(slideId).delete();
   res.status(204).end();
 });
+

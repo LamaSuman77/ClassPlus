@@ -324,6 +324,20 @@ class SessionActivity {
       );
 }
 
+class InsightsWindow {
+  const InsightsWindow({required this.sessions, required this.participants, required this.responses});
+
+  final int sessions;
+  final int participants;
+  final int responses;
+
+  factory InsightsWindow.fromJson(Map<String, dynamic> j) => InsightsWindow(
+        sessions: (j['sessions'] as num?)?.toInt() ?? 0,
+        participants: (j['participants'] as num?)?.toInt() ?? 0,
+        responses: (j['responses'] as num?)?.toInt() ?? 0,
+      );
+}
+
 /// Teaching activity across all of the lecturer's sessions (`GET /sessions`).
 class Insights {
   const Insights({
@@ -332,19 +346,48 @@ class Insights {
     required this.responses,
     required this.avgResponsesPerSession,
     required this.recent,
-  });
+    this.weekly,
+    this.monthly,
+    List<SessionActivity>? history,
+  }) : _history = history;
 
   final int sessions;
   final int participants;
   final int responses;
   final int avgResponsesPerSession;
   final List<SessionActivity> recent;
+  final InsightsWindow? weekly;
+  final InsightsWindow? monthly;
+  final List<SessionActivity>? _history;
 
-  factory Insights.fromJson(Map<String, dynamic> j) => Insights(
-        sessions: (j['sessions'] as num).toInt(),
-        participants: (j['participants'] as num).toInt(),
-        responses: (j['responses'] as num).toInt(),
-        avgResponsesPerSession: (j['avgResponsesPerSession'] as num).toInt(),
-        recent: [for (final r in (j['recent'] as List<dynamic>)) SessionActivity.fromJson(r as Map<String, dynamic>)],
-      );
+  List<SessionActivity> get history => _history ?? recent;
+
+  InsightsWindow get weeklyOverview => weekly ?? _windowForDays(7);
+  InsightsWindow get monthlyOverview => monthly ?? _windowForDays(30);
+
+  InsightsWindow _windowForDays(int days) {
+    final cutoff = DateTime.now().subtract(Duration(days: days));
+    final subset = history.where((s) => s.startedAt != null && !s.startedAt!.isBefore(cutoff)).toList();
+    return InsightsWindow(
+      sessions: subset.length,
+      participants: subset.fold(0, (a, s) => a + s.participants),
+      responses: subset.fold(0, (a, s) => a + s.responses),
+    );
+  }
+
+  factory Insights.fromJson(Map<String, dynamic> j) {
+    final recent = [for (final r in (j['recent'] as List<dynamic>)) SessionActivity.fromJson(r as Map<String, dynamic>)];
+    return Insights(
+      sessions: (j['sessions'] as num).toInt(),
+      participants: (j['participants'] as num).toInt(),
+      responses: (j['responses'] as num).toInt(),
+      avgResponsesPerSession: (j['avgResponsesPerSession'] as num).toInt(),
+      recent: recent,
+      weekly: j['weekly'] is Map<String, dynamic> ? InsightsWindow.fromJson(j['weekly'] as Map<String, dynamic>) : null,
+      monthly: j['monthly'] is Map<String, dynamic> ? InsightsWindow.fromJson(j['monthly'] as Map<String, dynamic>) : null,
+      history: j['history'] is List<dynamic>
+          ? [for (final r in (j['history'] as List<dynamic>)) SessionActivity.fromJson(r as Map<String, dynamic>)]
+          : null,
+    );
+  }
 }

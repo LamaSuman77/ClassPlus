@@ -136,3 +136,4 @@ describe('Student accounts, history, favorites, and end-of-session review', () =
     expect(favAfter.body.favorites).toHaveLength(0);
   });
 });
+

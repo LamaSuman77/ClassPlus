@@ -4,18 +4,19 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
+import 'add_sheet.dart';
 import 'insights_screen.dart';
 
-/// Lecturer tabs: Home, Insights, Profile. Each tab keeps its own scroll position; screens
-/// opened from a tab (builder, live session, summary) cover the bar.
+/// Lecturer tabs: Home, Insights, Add (action sheet), History, Profile.
 class LecturerShell extends ConsumerWidget {
   const LecturerShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
 
-  static const insightsIndex = 1;
+  static const _branchToNav = [0, 1, 3, 4];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final navIndex = _branchToNav[shell.currentIndex.clamp(0, _branchToNav.length - 1)];
     return Scaffold(
       body: shell,
       bottomNavigationBar: DecoratedBox(
@@ -28,6 +29,7 @@ class LecturerShell extends ConsumerWidget {
             backgroundColor: AppColors.surface,
             surfaceTintColor: Colors.transparent,
             indicatorColor: AppColors.brandTint,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
             labelTextStyle: WidgetStateProperty.resolveWith(
               (s) => AppText.caption.copyWith(
                 color: s.contains(WidgetState.selected) ? AppColors.brand : AppColors.textSecondary,
@@ -40,11 +42,22 @@ class LecturerShell extends ConsumerWidget {
           ),
           child: NavigationBar(
             key: const ValueKey('lecturer-tabs'),
-            selectedIndex: shell.currentIndex,
+            selectedIndex: navIndex,
             onDestinationSelected: (i) {
-              // Insights is cheap to fetch and should reflect the session that just ended.
-              if (i == insightsIndex) ref.invalidate(insightsProvider);
-              shell.goBranch(i, initialLocation: i == shell.currentIndex);
+              switch (i) {
+                case 0:
+                  shell.goBranch(0, initialLocation: shell.currentIndex == 0);
+                case 1:
+                  ref.invalidate(insightsProvider);
+                  shell.goBranch(1, initialLocation: shell.currentIndex == 1);
+                case 2:
+                  showAddActionSheet(context, ref);
+                case 3:
+                  ref.invalidate(insightsProvider);
+                  shell.goBranch(2, initialLocation: shell.currentIndex == 2);
+                case 4:
+                  shell.goBranch(3, initialLocation: shell.currentIndex == 3);
+              }
             },
             destinations: const [
               NavigationDestination(
@@ -58,6 +71,18 @@ class LecturerShell extends ConsumerWidget {
                 icon: Icon(Icons.bar_chart_outlined),
                 selectedIcon: Icon(Icons.bar_chart_rounded),
                 label: 'Insights',
+              ),
+              NavigationDestination(
+                key: ValueKey('tab-add'),
+                icon: Icon(Icons.add_circle_outline_rounded),
+                selectedIcon: Icon(Icons.add_circle_rounded),
+                label: 'Add',
+              ),
+              NavigationDestination(
+                key: ValueKey('tab-history'),
+                icon: Icon(Icons.history_outlined),
+                selectedIcon: Icon(Icons.history_rounded),
+                label: 'History',
               ),
               NavigationDestination(
                 key: ValueKey('tab-profile'),

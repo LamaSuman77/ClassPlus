@@ -76,6 +76,25 @@ class FirebaseAuthGateway implements AuthGateway {
   }
 
   @override
+  bool get hasPasswordProvider =>
+      _auth.currentUser?.providerData.any((p) => p.providerId == 'password') ?? false;
+
+  @override
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    final user = _auth.currentUser;
+    if (user == null || user.email == null) {
+      throw ApiException('AUTH_FAILED', 'Sign in again to change your password.');
+    }
+    try {
+      final cred = EmailAuthProvider.credential(email: user.email!, password: currentPassword);
+      await user.reauthenticateWithCredential(cred);
+      await user.updatePassword(newPassword);
+    } on FirebaseAuthException catch (e) {
+      throw authError(e.code, e.message);
+    }
+  }
+
+  @override
   Future<String?> idToken({bool forceRefresh = false}) async {
     final u = _auth.currentUser;
     if (u == null) return null;

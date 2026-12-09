@@ -80,7 +80,7 @@ class _StudentAuthController extends AuthController {
 }
 
 void main() {
-  testWidgets('WelcomeScreen shows Student Login and Student Register buttons', (tester) async {
+  testWidgets("WelcomeScreen shows merged I'm a Student button", (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(ProviderScope(
@@ -92,8 +92,8 @@ void main() {
     ));
 
     expect(find.byKey(const ValueKey('welcome-join')), findsOneWidget);
-    expect(find.byKey(const ValueKey('welcome-student-login')), findsOneWidget);
-    expect(find.byKey(const ValueKey('welcome-student-signup')), findsOneWidget);
+    expect(find.byKey(const ValueKey('welcome-student')), findsOneWidget);
+    expect(find.text("I'm a Student"), findsOneWidget);
     expect(find.byKey(const ValueKey('welcome-teacher')), findsOneWidget);
   });
 

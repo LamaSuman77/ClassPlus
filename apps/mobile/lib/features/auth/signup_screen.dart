@@ -116,15 +116,6 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 ),
                 const SizedBox(height: AppSpace.s16),
               ],
-              GoogleSignInButton(
-                key: const ValueKey('signup-google'),
-                label: 'Sign up with Google',
-                loading: _googleLoading,
-                onPressed: _busy ? null : _signUpWithGoogle,
-              ),
-              const SizedBox(height: AppSpace.s16),
-              const OrDivider(),
-              const SizedBox(height: AppSpace.s16),
               LabeledField(
                 fieldKey: const ValueKey('signup-name'),
                 label: 'Full name',
@@ -165,10 +156,19 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               const SizedBox(height: AppSpace.s24),
               PrimaryButton(
                 key: const ValueKey('signup-submit'),
-                label: 'Create account',
+                label: 'Sign up',
                 loading: _loading,
                 loadingLabel: 'Creating account…',
                 onPressed: _busy ? null : _submit,
+              ),
+              const SizedBox(height: AppSpace.s16),
+              const OrDivider(),
+              const SizedBox(height: AppSpace.s16),
+              GoogleSignInButton(
+                key: const ValueKey('signup-google'),
+                label: 'Continue with Google',
+                loading: _googleLoading,
+                onPressed: _busy ? null : _signUpWithGoogle,
               ),
               const SizedBox(height: AppSpace.s12),
               Center(

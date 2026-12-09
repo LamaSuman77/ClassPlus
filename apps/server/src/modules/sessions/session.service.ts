@@ -280,12 +280,27 @@ export async function lecturerInsights(lecturerId: string, recentLimit = 10) {
 
   const totalParticipants = rows.reduce((a, r) => a + r.participants, 0);
   const totalResponses = rows.reduce((a, r) => a + r.responses, 0);
+
+  const nowMs = Date.now();
+  const summarizeWindow = (days: number) => {
+    const cutoff = nowMs - days * 24 * 60 * 60 * 1000;
+    const subset = rows.filter((r) => (r.startedAt ? Date.parse(r.startedAt) >= cutoff : false));
+    return {
+      sessions: subset.length,
+      participants: subset.reduce((a, r) => a + r.participants, 0),
+      responses: subset.reduce((a, r) => a + r.responses, 0),
+    };
+  };
+
   return {
     sessions: rows.length,
     participants: totalParticipants,
     responses: totalResponses,
     avgResponsesPerSession: rows.length === 0 ? 0 : Math.round(totalResponses / rows.length),
+    weekly: summarizeWindow(7),
+    monthly: summarizeWindow(30),
     recent: rows.slice(0, recentLimit),
+    history: rows,
   };
 }
 

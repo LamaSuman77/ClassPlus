@@ -78,38 +78,13 @@ class WelcomeScreen extends ConsumerWidget {
                     onPressed: () => context.push('/join'),
                   ),
                   const SizedBox(height: AppSpace.s12),
-                  if (isStudent) ...[
-                    SecondaryButton(
-                      key: const ValueKey('welcome-student-home'),
-                      label: 'My Classes & Favorites',
-                      icon: Icons.history_rounded,
-                      onPressed: () => context.push('/student/home'),
-                    ),
-                    const SizedBox(height: AppSpace.s12),
-                  ] else ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SecondaryButton(
-                            key: const ValueKey('welcome-student-login'),
-                            label: 'Student Login',
-                            icon: Icons.login_rounded,
-                            onPressed: () => context.push('/student/login'),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpace.s12),
-                        Expanded(
-                          child: SecondaryButton(
-                            key: const ValueKey('welcome-student-signup'),
-                            label: 'Student Register',
-                            icon: Icons.person_add_alt_1_outlined,
-                            onPressed: () => context.push('/student/signup'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpace.s12),
-                  ],
+                  SecondaryButton(
+                    key: const ValueKey('welcome-student'),
+                    label: isStudent ? 'My Classes & Favorites' : "I'm a Student",
+                    icon: isStudent ? Icons.history_rounded : Icons.person_outline_rounded,
+                    onPressed: () => context.push(isStudent ? '/student/home' : '/student/login'),
+                  ),
+                  const SizedBox(height: AppSpace.s12),
                   SecondaryButton(
                     key: const ValueKey('welcome-teacher'),
                     label: "I'm a teacher",

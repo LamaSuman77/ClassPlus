@@ -184,7 +184,16 @@ describe('GET /sessions (insights)', () => {
   it('returns zeros and no recent sessions for a new lecturer', async () => {
     const { token } = await registerLecturer(app);
     const res = await request(app).get('/api/v1/sessions').set(auth(token)).expect(200);
-    expect(res.body).toEqual({ sessions: 0, participants: 0, responses: 0, avgResponsesPerSession: 0, recent: [] });
+    expect(res.body).toEqual({
+      sessions: 0,
+      participants: 0,
+      responses: 0,
+      avgResponsesPerSession: 0,
+      weekly: { sessions: 0, participants: 0, responses: 0 },
+      monthly: { sessions: 0, participants: 0, responses: 0 },
+      recent: [],
+      history: [],
+    });
   });
 
   it("totals the lecturer's own sessions, newest first, and ignores other lecturers", async () => {
