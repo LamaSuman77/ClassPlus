@@ -176,7 +176,7 @@ flutter test integration_test/lecturer_flow_test.dart -d flutter-tester
 
 ### Screenshots without a device
 `flutter test tool/screens_test.dart --update-goldens` renders 15 key screens with sample data to
-`apps/mobile/build/screenshots/`. The current set is in [`docs/screenshots/`](docs/screenshots/).
+`apps/mobile/build/screenshots/`.
 
 ### Using the Inter font
 The theme asks for Inter and falls back to the system font. To bundle Inter, download the
